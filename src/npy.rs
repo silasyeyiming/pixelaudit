@@ -204,7 +204,7 @@ fn prefix(mut file: impl Read, size: u64) -> Result<Vec<u8>> {
     .map_err(|e| e.because(crate::error::Cause::UnsupportedFormat))?;
     let end = 10 + u16::from_le_bytes([prefix[8], prefix[9]]) as usize;
     require(
-        end % 16 == 0 && end <= size as usize,
+        end.is_multiple_of(16) && end <= size as usize,
         Code::Schema,
         "NPY 头长度或对齐无效",
     )?;
