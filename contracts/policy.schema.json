@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "policy",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "enum": [
+        1
+      ]
+    },
+    "policy_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "mode": {
+      "enum": [
+        "input",
+        "full"
+      ]
+    },
+    "target_wh": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8192
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "atol": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "rtol": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    }
+  },
+  "required": [
+    "schema",
+    "policy_id",
+    "mode",
+    "target_wh",
+    "atol",
+    "rtol"
+  ],
+  "additionalProperties": false
+}

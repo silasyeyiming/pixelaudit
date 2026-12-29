@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "suite_id": "geometry-01",
+  "kind": "synthetic",
+  "cases": [
+    {
+      "id": "bands-719",
+      "source_sha256": "16b22b760c4ddaf303692d1b8cccf1b9d8cba1a6fe18f3c794ba93cc56aa77ca",
+      "wh": [
+        1280,
+        719
+      ]
+    }
+  ]
+}

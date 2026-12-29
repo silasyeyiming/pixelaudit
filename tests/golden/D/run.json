@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "run_id": "D",
+  "suite_sha256": "497f13daf363aae79910b22d22cca3098034d6c6df6b26f97fe9ec3299d3e442",
+  "producer": {
+    "name": "vector-maker",
+    "version": "1",
+    "kind": "synthetic",
+    "platform": "offline",
+    "entry": "four-bands",
+    "model_family": "fixture-no-model",
+    "libraries": [
+      "python-stdlib"
+    ],
+    "settings": [
+      "center=true",
+      "pad=114",
+      "auto=false",
+      "rounding=truncate"
+    ]
+  },
+  "cases": [
+    {
+      "id": "bands-719",
+      "source_sha256": "16b22b760c4ddaf303692d1b8cccf1b9d8cba1a6fe18f3c794ba93cc56aa77ca",
+      "stages": {
+        "model_input": {
+          "file": "data/model_input.npy",
+          "sha256": "c150d9027eaddfc87e61b8f2cd7a5ae00db006f7b1815027e97d92bda26870e2",
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "dtype": "<f4",
+          "layout": "NCHW",
+          "channels": "RGB"
+        }
+      }
+    }
+  ]
+}

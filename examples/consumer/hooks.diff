@@ -1,0 +1,63 @@
+--- a/panel.py
++++ b/panel.py
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env python3
+ """Read an indicator panel, ignoring the two side rails."""
+ 
+-import sys
++from pixelaudit_capture import Live
+ from pathlib import Path
+ 
+ import numpy as np
+@@ -9,7 +9,8 @@
+ from PIL import Image
+ 
+ 
+-def classify(path):
++def classify(job):
++    path = job.input
+     with Image.open(path) as image:
+         rgb = np.asarray(image.convert("RGB"))
+     region = rgb[:, 1:-1, :]
+@@ -20,9 +21,10 @@
+     session = ort.InferenceSession(
+         str(Path(__file__).with_name("panel.onnx")), options, providers=["CPUExecutionProvider"]
+     )
++    job.tensor(tensor)
+     scores = session.run(["means"], {"panel": tensor})[0]
+     print(("stop", "ready", "waiting")[int(scores.argmax())])
+ 
+ 
+ if __name__ == "__main__":
+-    classify(sys.argv[1])
++    classify(Live())
+--- a/panel.cpp
++++ b/panel.cpp
+@@ -1,4 +1,6 @@
+ // Existing implementation of indicator classification, including a channel bug.
++#define PIXELAUDIT_ORT
++#include <pixelaudit.hpp>
+ #include <algorithm>
+ #include <array>
+ #include <cstdint>
+@@ -10,9 +12,9 @@
+ #include <vector>
+ 
+ int main(int argc, char **argv) try {
+-  if (argc != 2)
+-    throw std::runtime_error("expected a PNG");
+-  const char *file = argv[1];
++  (void)argc;
++  pixelaudit::Live job;
++  const char *file = job.input.c_str();
+   png_image image{};
+   image.version = PNG_IMAGE_VERSION;
+   if (!png_image_begin_read_from_file(&image, file))
+@@ -47,6 +49,7 @@
+   auto tensor = Ort::Value::CreateTensor<float>(cpu, input.data(), input.size(),
+                                                 shape.data(), shape.size());
+   const char *src = "panel", *dst = "means";
++  job.tensor(tensor);
+   auto scores = session.Run({}, &src, &tensor, 1, &dst, 1);
+   if (scores.at(0).GetTensorTypeAndShapeInfo().GetElementCount() != 3)
+     throw std::runtime_error("expected three scores");

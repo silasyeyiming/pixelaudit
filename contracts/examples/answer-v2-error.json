@@ -1,0 +1,1 @@
+{"command":"inspect","error":{"code":"EXPECT_MISMATCH","reason":"EXPECT_MISMATCH"},"exit_code":2,"format":"pixelaudit.answer/2","next_step":"独立摘要与 review.json 不符，暂停使用并向交付人核实。","read_status":"ERROR","redacted":true,"status":"ERROR"}

@@ -1,0 +1,31 @@
+{
+  "name": "cpp",
+  "version": "1",
+  "kind": "captured",
+  "platform": "Darwin-arm64",
+  "entry": "Session.Run",
+  "model_family": "yolo11n",
+  "libraries": [
+    "onnxruntime=1.23.2",
+    "opencv=4.12.0"
+  ],
+  "settings": [
+    "auto=false",
+    "backend=onnxruntime",
+    "batch=1",
+    "center=true",
+    "channels=RGB",
+    "decode=unchanged",
+    "device=cpu",
+    "dtype=fp32",
+    "interpolation=linear",
+    "layout=NCHW",
+    "normalize=div255",
+    "pad=114",
+    "rect=false",
+    "rounding=nearest-even",
+    "scaleup=true",
+    "stride=32",
+    "target=640x640"
+  ]
+}

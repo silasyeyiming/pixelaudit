@@ -1,0 +1,666 @@
+<!doctype html>
+<!--
+MIT License
+
+Copyright (c) 2026 silasyeyiming
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-D1FGv092xPPIsLbeT4K6h3hlzcuoXLFqFKYxbtLufY0='; style-src 'sha256-DBYqsemYGKWv5+snWXP6HZKth0RbC7Qe9/Q8mlRu8fs='; img-src data:; font-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>PixelAudit · y=499</title>
+<style>:root{
+  color-scheme:dark;
+  --ink:#f4f4f4;
+  --muted:#b5b5b5;
+  --accent:#f4f4f4;
+  --line:#363636;
+  --pale:#282828;
+  --bg:#0b0b0b;
+  --status:#fafafa;
+  --tint:#232323;
+  --pass:#e0e0e0;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;
+  background:var(--bg);
+  font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;
+  color:var(--ink);
+  font-variant-numeric:tabular-nums;
+  -webkit-text-size-adjust:100%;
+}
+*{box-sizing:border-box;min-width:0}
+body,figure,h1,h2,h3,p,dl,dd,ol{margin:0}
+button,select,textarea{font:inherit;color:inherit;min-height:44px}
+button,a,summary,select{cursor:pointer;touch-action:manipulation}
+button,a{background:transparent;min-width:44px;min-height:44px;border:0;text-decoration:none;color:inherit}
+button{padding:9px 15px;border-radius:8px;font-size:15px;font-weight:650}
+button:hover,nav a:hover{background:#303030}
+a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,textarea:focus-visible,
+section:focus-visible{outline:3px solid #fff;outline-offset:3px}
+[hidden],html:not(.js) .interactive,
+body:not([data-run=fault]) .only-fault,
+body:not([data-run=fixed]) .only-fixed,
+body:not([data-run=missing]) .only-missing,
+body[data-run=missing] .known,
+body[data-run=fault] .aligned{display:none!important}
+html:is(.js[lang=zh-CN],:not(.js):not(:has(#en:target,#row-en:target))) span[lang=en],
+html:is([lang=en],:not(.js):has(#en:target,#row-en:target)) span[lang=zh-CN]{display:none!important}
+html:is(.js[lang=zh-CN],:not(.js):not(:has(#en:target,#row-en:target))) #lang-zh,
+html:is([lang=en],:not(.js):has(#en:target,#row-en:target)) #lang-en{color:var(--accent);background:var(--pale);font-weight:700}
+body[data-run=fixed]{--status:var(--pass);--tint:#191919}
+body[data-run=missing]{--status:#dfdfdf;--tint:#202020}
+.mono,code{font-family:var(--mono);font-size:.95em;letter-spacing:-.02em}
+.token{white-space:nowrap}
+small,.sub,figcaption{color:var(--muted);font-size:14px;line-height:1.55}
+.wrap{width:min(1176px,92%);margin-inline:auto}
+header{background:var(--surface);border-bottom:1px solid var(--line)}
+.bar,.brand,nav,.v-title,.caption,.section-head,.copy-row,.segment,.status,footer,.choose,.command{display:flex;align-items:center}
+.bar,.v-title,.caption,.section-head,footer,.choose,.command{justify-content:space-between}
+.bar{height:72px}
+.brand{font-size:23px;font-weight:780;letter-spacing:-.045em;gap:11px}
+.brand svg{color:var(--accent);fill:currentColor}
+nav{gap:4px}
+nav a{display:grid;place-items:center;min-width:64px;padding-inline:13px;border-radius:8px;color:var(--muted);font-size:15px}
+.hero{display:grid;grid-template-columns:0.91fr 1.09fr;align-items:center;gap:clamp(34px,5vw,74px);padding:clamp(28px,3.6vw,52px) 0}
+.eyebrow{display:flex;align-items:center;gap:10px;font-weight:680;color:var(--accent);font-size:15px;letter-spacing:.06em}
+.eyebrow i{width:24px;height:3px;border-radius:3px;background:currentColor}
+h1{font-size:clamp(35px,3.72vw,47.5px);line-height:1.22;letter-spacing:-.038em;font-weight:740;margin:19px 0 22px;text-wrap:balance;overflow-wrap:break-word}
+html:is([lang=en],:not(.js):has(#en:target,#row-en:target)) h1{line-height:1.115;letter-spacing:-.045em}
+.purpose{font-size:clamp(17px,1.48vw,20px);line-height:1.7;max-width:26em;color:#c1c1c1}
+.primary{display:inline-flex;align-items:center;justify-content:center;gap:20px;font-weight:650;background:var(--accent);color:#fff;padding:13px 22px;border-radius:10px;margin-top:30px;font-size:18px;min-height:54px}
+.primary:hover{background:#d7d7d7}
+.scope{display:block;margin-top:14px}
+.visual,.card{border:1px solid var(--line);border-radius:21px;background:var(--surface)}
+.visual{padding:20px 24px 17px;box-shadow:0 8px 36px #0002}
+.v-title{padding-bottom:13px;border-bottom:1px solid var(--line);font-size:18px;letter-spacing:-.02em}
+.v-title .mono{font-size:14px;letter-spacing:0;color:var(--muted)}
+.graph{position:relative;display:grid;gap:11px;padding:14px 0 0;border-radius:3px}
+.cover{position:absolute;inset:0;z-index:1;border-radius:4px}
+.cover:focus-visible{outline-offset:5px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#row-en{display:block;scroll-margin-top:15px}
+html:not(:has(#en:target,#row-en:target)) .static-en,
+html:not(.js):has(#en:target,#row-en:target) :is(#inspect-row,#visual-jump){display:none}
+.graph noscript:has(a){display:contents}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.side{font-size:16px;font-weight:670;display:flex;justify-content:space-between;align-items:center;gap:3px}
+.side small{font-weight:450;font-size:13px}
+.side .mono{font-size:13px;white-space:nowrap}
+.caption{color:var(--muted);font-size:13px;line-height:1.4;margin-bottom:6px}
+.caption>span[lang]{font-weight:630;color:#d6d6d6}
+.canvas,.strip,#row-grid>div:not(.axis){position:relative;isolation:isolate}
+.canvas{aspect-ratio:1}
+img{display:block;width:100%;height:100%;image-rendering:pixelated;position:absolute;inset:0;border-radius:5px}
+.canvas img{border-radius:8px}
+.canvas i,.canvas .marker{position:absolute;top:78.046875%}
+.canvas i{left:0;right:0;height:2px;background:white;box-shadow:0 0 0 1px #000d;transform:translateY(-50%)}
+.marker{left:10px;color:#fff;background:var(--ink);border:1px solid #fff9;padding:1px 7px 2px;line-height:1.5;font-size:13px;transform:translateY(calc(-100% - 6px));border-radius:4px}
+.strip{height:34px}
+.legend{display:block;font-size:15px;margin-top:5px;line-height:1.4}
+.absolute{padding-top:9px;border-top:1px solid var(--line)}
+.absolute .strip{height:15px}
+figcaption{margin-top:10px;font-size:13px}
+.unknown{display:none}
+body[data-run=missing] .candidate{background:repeating-linear-gradient(130deg,#1b1b1b 0 8px,#393939 8px 10px);border-radius:5px}
+body[data-run=missing] .candidate :is(img,i,.marker),body[data-run=missing] .candidate::after{display:none!important}
+body[data-run=missing] .unknown{display:grid;place-items:center;height:100%;color:#f4f4f4;font-weight:700}
+
+.card{padding:clamp(22px,2.8vw,38px);margin-bottom:28px;scroll-margin-top:15px}
+h2{font-size:clamp(24px,2.14vw,31px);font-weight:720;letter-spacing:-.035em;line-height:1.3}
+h3{font-size:21px;line-height:1.4;letter-spacing:-.025em}
+.section-head,.choose,.copy-row,footer{gap:14px;flex-wrap:wrap}
+.segment{border:1px solid var(--line);padding:3px;background:var(--bg);gap:3px;border-radius:11px}
+.segment button{color:#c0c0c0;line-height:1.3}
+.segment button[aria-pressed=true]{background:var(--accent);color:#fff}
+.sub{margin-top:8px}
+#verdict{display:grid;grid-template-columns:1.2fr 1fr;gap:20px;align-items:center;border-radius:13px;background:var(--tint);padding:20px 24px;margin:18px 0 22px}
+#verdict p{margin-top:4px;color:#cfcfcf}
+.status{gap:12px;color:var(--status);margin-bottom:6px}
+.status b{font-size:15px}
+.status .mono{font-size:14px;font-weight:600}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.metrics>div{border-left:1px solid #484848;padding-left:20px;font-size:14px;color:#cfcfcf}
+.metrics b{display:block;font:650 clamp(20px,2.4vw,30px)/1.4 var(--mono);letter-spacing:-.055em;color:var(--ink)}
+.metrics small{font-size:13px}
+#row-grid{display:grid;grid-template-columns:48px 1fr 1fr;gap:6px 14px;align-items:center;text-align:left}
+#row-grid .axis{text-align:right;color:var(--muted);font-size:14px}
+#row-grid strong.axis{color:var(--status);font-size:17px}
+#row-grid>div:not(.axis){height:24px}
+#row-grid>div.probe:not(.axis){height:42px}
+.probe::after{content:"";position:absolute;top:0;left:50.078125%;transform:translateX(-50%);border-top:10px solid white;border-inline:7px solid transparent;filter:drop-shadow(0 1px 1px #000)}
+#measured{margin:13px 0 20px;line-height:1.7}
+.stages{padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:12px;list-style:none;margin:16px 0 22px}
+.stages li{border-radius:10px;padding:13px 16px;background:var(--bg)}
+.stages li>b,.stages li>code,.stages li>span{display:block}
+.stages code{font-size:14px;color:var(--muted)}
+.stages li>span{color:var(--pass);font:650 14px/1.6 var(--mono);margin:5px 0}
+body[data-run=fault] .stages li:not(:first-child)>span,body[data-run=missing] .stages li:last-child>span{color:var(--status)}
+details{border-top:1px solid var(--line);padding-top:8px}
+summary{font-weight:650;color:var(--accent);padding:10px 4px;min-height:46px}
+details p,#delegated p,noscript p{margin-top:10px;overflow-wrap:anywhere}
+dd{overflow-wrap:anywhere}
+dl>div{display:grid;grid-template-columns:145px 1fr;gap:15px;margin-top:12px}
+dt{color:var(--muted);font-weight:570}
+.source{background:var(--bg);padding:5px 16px 16px;border-radius:10px;margin-top:14px}
+.source code{font-size:14px}
+.copy-row{margin-top:18px}
+.secondary,select{border:1px solid #626262;border-radius:9px;color:var(--accent);background:var(--surface)}
+.choose{justify-content:flex-start;margin-top:18px}
+.choose label{font-weight:600}
+.choose .segment{margin-left:auto}
+select{padding:9px 14px;font-weight:600}
+.command{background:#090909;color:#fff;padding:16px 20px;border-radius:11px;gap:20px;margin-top:17px}
+.command code{overflow-wrap:anywhere;word-break:break-word;line-height:1.6}
+.command button{flex-shrink:0;border:1px solid #707070;color:white}
+.command button:hover{background:#2b2b2b}
+#delegated{margin-top:25px}
+#delegated .command p{margin:0}
+#delegated details,.steps{margin:20px 0}
+footer{margin:6px 0 30px;color:var(--muted)}
+dialog{border-radius:16px;background:var(--surface);border:1px solid var(--line);padding:24px;max-width:min(560px,94vw);color:var(--ink)}
+dialog::backdrop{background:#000b}
+textarea{display:block;width:100%;border:1px solid var(--line);padding:12px;border-radius:8px;margin:16px 0;height:240px;max-height:50vh;font:15px/1.55 var(--mono);resize:vertical}
+#copy-status:not(:empty){position:fixed;bottom:26px;left:50%;transform:translateX(-50%);border-radius:8px;background:#303030;padding:11px 28px;color:white;font-weight:650}
+
+@media (max-width:1050px){
+  .side{display:block}
+  .side small{display:block}
+  .hero{grid-template-columns:.85fr 1.15fr;gap:26px}
+  .visual{padding:17px}
+  #verdict{grid-template-columns:1fr 1fr}
+  .metrics>div{padding-left:12px}
+  .stages li{padding:11px}
+  .choose .segment{margin-left:0}
+}
+@media (max-width:880px){
+  .wrap{width:94%}
+  .hero{grid-template-columns:.84fr 1.16fr;gap:20px}
+  h1{font-size:33px}
+  .purpose{font-size:16px}
+  .primary{margin-top:22px;font-size:17px}
+  .visual{padding:15px}
+  .pair{gap:10px}
+  .v-title .mono{font-size:12px}
+  .card{padding:22px}
+  #verdict{grid-template-columns:1fr}
+  .metrics>div:first-child{border-left:0;padding-left:0}
+  .stages{gap:8px}
+}
+@media (max-width:700px){
+  .wrap{width:calc(100% - 32px)}
+  .bar{height:59px}
+  .brand{font-size:20px;gap:8px}
+  .brand svg{width:25px;height:25px}
+  nav{gap:0}
+  nav a{min-width:48px;font-size:14px;padding-inline:10px}
+  .hero{display:flex;flex-direction:column;align-items:stretch;gap:22px;padding:26px 0 20px}
+  .eyebrow{font-size:13px;gap:8px}
+  .eyebrow i{width:18px}
+  h1{font-size:clamp(27px,7.95vw,39px);line-height:1.23;margin:10px 0 12px;letter-spacing:-.035em}
+  html:is([lang=en],:not(.js):has(#en:target,#row-en:target)) h1{line-height:1.18}
+  .purpose{font-size:16px;line-height:1.55;max-width:none}
+  .primary{margin-top:16px;font-size:16px;min-height:48px;padding:10px 18px}
+  .scope{font-size:13px;margin-top:9px}
+  .visual,.card{border-radius:15px;padding:16px}
+  .v-title{font-size:16px;padding-bottom:10px}
+  .v-title .mono{font-size:12px}
+  .graph{padding-top:10px}
+  .side{font-size:15px}
+  .side small,.side .mono{font-size:12px}
+  .whole{order:3;border-top:1px solid var(--line);padding-top:10px}
+  .absolute{order:2}
+  .zoom{order:1}
+  .strip{height:30px}
+  .legend{font-size:14px;margin-top:3px}
+  .caption{font-size:12px}
+  .marker{font-size:12px}
+  .card{margin-bottom:20px}
+  .segment{width:100%}
+  .segment button{padding:6px 4px;font-size:14px;flex:1 1 auto}
+  .section-head{gap:10px}
+  #verdict{gap:14px;padding:15px;margin:14px 0}
+  .metrics>div,.metrics small{font-size:12px}
+  .metrics b{font-size:clamp(19px,5.5vw,26px)}
+  .metrics small{overflow-wrap:anywhere}
+  h3{font-size:18px}
+  #row-grid{grid-template-columns:34px 1fr 1fr;gap:5px 7px}
+  .stages{grid-template-columns:1fr 1fr}
+  .stages li>span,.stages li>code,.stages li>small{font-size:13px}
+  dl>div{display:block}
+  dt{margin-bottom:2px}
+  .copy-row,.choose{gap:8px}
+  select{width:100%}
+  .command{flex-direction:column;align-items:flex-start;padding:14px;gap:12px}
+  .command code{font-size:14px}
+  .secondary{width:100%}
+  footer{gap:6px}
+}
+@media (min-width:701px) and (max-width:950px){
+  html:is([lang=en],:not(.js):has(#en:target,#row-en:target)) h1{min-height:4lh}
+}
+@media (max-width:530px){h1{min-height:3lh}}
+@media (max-width:380px){
+  .wrap{width:calc(100% - 24px)}
+  .visual,.card{padding:13px}
+  .v-title .mono{font-size:11px}
+  .segment button{font-size:13px}
+  .metrics>div{padding-left:7px}
+  .stages li{padding:9px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+@media (forced-colors:active){
+  button,a,select{border:1px solid currentColor}
+  [aria-pressed=true],[aria-current=true]{outline:2px solid Highlight}
+}
+
+:root{--surface:#151515;--edge:#454545;--soft:#a9a9a9;--accent:#f4f4f4;--shadow:inset 0 1px 0 #ffffff07,0 10px 32px #0002;color-scheme:dark}
+body{background:radial-gradient(ellipse 70% 620px at 56% -14px,#1b1b1b 0,transparent 90%);min-height:100vh}
+::selection{background:#e6e6e6;color:#111}
+header{background:#0b0b0b}
+.brand{letter-spacing:-.05em;color:#f6f6f6}
+.brand svg{width:25px;height:25px}
+.brand svg rect{rx:1.5px}
+button,nav a,select,textarea{border-radius:5px}
+nav{padding:2px;gap:2px}
+nav button,nav a{background:transparent;font-size:14px}
+nav button[aria-pressed=true],nav a[aria-current=true]{box-shadow:inset 0 0 0 1px #ffffff20}
+.eyebrow{font-size:13px;font-weight:560;letter-spacing:.06em;color:#bdbdbd}
+html[lang=en] .eyebrow{font-family:var(--mono);letter-spacing:.015em}
+h1{letter-spacing:-.04em;font-weight:630}
+h1 .cta-line{display:block;font-size:.76em;letter-spacing:-.035em;color:#cdcdcd;line-height:1.34;margin-top:.25em}
+@media(min-width:701px) and (max-width:880px){h1 .cta-line{font-size:.68em}}
+h2,h3{font-weight:650}
+input{accent-color:var(--ink)}
+summary,button,select,a{transition:background-color .14s,color .14s,border-color .14s}
+summary:hover{text-decoration:underline;text-underline-offset:4px}
+footer{font-size:13px}
+footer :is(strong,b){font-family:var(--mono);font-weight:500}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}header,footer,figure,article,li{break-inside:avoid}}
+
+.eyebrow i{height:11px;width:25px;border-radius:0;background:repeating-linear-gradient(115deg,transparent 0 3px,#ccc 3px 4px)}
+.hero{padding-block:clamp(32px,4.5vw,68px)}
+.visual,.card{background:var(--surface);border-radius:10px;box-shadow:var(--shadow)}
+.visual{background:linear-gradient(135deg,#1b1b1b,#141414 72%);border-color:#414141}
+.primary,.segment button[aria-pressed=true]{color:#0b0b0b;background:#f4f4f4}
+.primary{font-weight:680;gap:28px;border-radius:5px;font-size:17px;padding:12px 20px}
+.primary:hover{background:#d7d7d7}
+.primary svg{width:17px;height:17px}
+.primary:active,button:active{transform:translateY(1px)}
+.v-title .mono,.caption,.side .mono{font-variant-numeric:tabular-nums}
+.caption,.caption>span[lang]{font-weight:500;color:#b8b8b8}
+.canvas img,.strip img,#row-grid img,.zones{border-radius:3px}
+.canvas i{height:1px;box-shadow:0 0 0 1px #0a0a0ad9}
+.marker{background:#080808;border:1px solid #ffffff88;border-radius:2px;color:#fff;letter-spacing:0;left:6px;font:500 12px/1.45 var(--mono)}
+.absolute .strip{border-radius:2px;outline:1px solid #3b3b3b}
+body[data-run=missing] .candidate{border-radius:3px}
+.legend{font-weight:580}
+.display-mode{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);margin-top:13px;padding-top:6px;gap:10px}
+.display-mode small{font-size:13px;line-height:1.42}
+.display-mode label{min-height:44px;display:flex;align-items:center;gap:7px;flex-shrink:0;cursor:pointer;font-weight:590;font-size:13px}
+#raw-rgb{width:17px;height:17px;margin:0;cursor:pointer}
+#raw-rgb:focus-visible{outline:2px solid #fff;outline-offset:3px}
+figcaption{margin-top:4px}
+#verdict{border-radius:5px;border:1px solid var(--line);border-inline-start:3px solid #e0e0e0}
+body[data-run=missing] #verdict{border-inline-start:3px dashed #999}
+body[data-run=fixed] #verdict{border-inline-start:3px double #aaa}
+.status .mono{font-size:13px;letter-spacing:.025em}
+.stages li,.segment,.secondary,.source,.command,select{border-radius:5px}
+.stages li{border:1px solid #303030}
+.stages code{font-size:13px}
+.stages li>span{color:#bdbdbd}
+body[data-run=fault] .stages li:not(:first-child),body[data-run=missing] .stages li:last-child{border-color:#6b6b6b}
+.command,.source{border:1px solid #383838}
+.segment button{border-radius:3px}
+.secondary,select{background:#1c1c1c;border-color:#555}
+.secondary:hover,select:hover{background:#282828;border-color:#a0a0a0}
+dialog{border-radius:8px}
+.token{white-space:normal;overflow-wrap:anywhere}
+h1 .token{white-space:nowrap}
+#row-grid .probe{outline:1px solid #969696;outline-offset:1px;border-radius:3px}
+#row-grid .probe::after{border-top-color:#080808;filter:drop-shadow(0 1px 1px #fff)}
+/* Geometric zones follow the exact content rectangles. The absolute-error strip is always raw. */
+.zones{position:absolute;inset:0;display:block;overflow:hidden;background:#363636;--bands:linear-gradient(90deg,#707070 0 25%,#adadad 25% 50%,#f7f7f7 50% 75%,#cacaca 75% 100%)}
+.zones::after{content:"";position:absolute;inset:0;background:var(--bands)}
+.canvas .zones::after{top:21.875%;height:56.25%}
+body[data-run=fault] .canvas.candidate .zones::after{height:56.09375%}
+.zones.pad::after,body[data-run=fault] .zones.short::after,body[data-run=missing] .candidate .zones{display:none}
+.zones+img{display:none}
+body:has(#raw-rgb:checked) .zones{display:none}
+body:has(#raw-rgb:checked) .zones+img{display:block}
+@supports not selector(body:has(input:checked)){.display-mode label{display:none}}
+@media(max-width:700px){
+ .hero{padding-block:22px}
+ .visual,.card{border-radius:8px}
+ .primary{font-size:16px;min-height:48px;padding:10px 17px}
+ .segment button{padding-inline:5px}
+ .status{gap:8px;flex-wrap:wrap}
+ .display-mode small,figcaption{font-size:12px}
+ .marker{font-size:11px}
+ .metrics b{font-size:clamp(18px,5.1vw,26px)}
+ .stages li>code{overflow-wrap:anywhere}
+}
+@media(max-width:400px){
+ .display-mode{gap:5px}
+ .segment button{padding-inline:3px}
+ .metrics{grid-template-columns:1fr 1.12fr;gap:5px}
+ .v-title .mono{font-size:11px}
+ .stages li>span{font-size:12px}
+ .stages li{padding:8px}
+ .metrics b{font-size:clamp(17px,5vw,20px)}
+ .v-title{flex-wrap:wrap;gap:4px}
+}
+@media(forced-colors:active){
+ .zones,.canvas i,.candidate,.probe::after{forced-color-adjust:none}
+ .unknown{background:Canvas;color:CanvasText!important}
+}
+</style>
+</head>
+<body data-run="fault">
+<span id="zh"></span><span id="en"></span>
+<header>
+<div class="wrap bar">
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+      <rect width="13" height="13" rx="1.5"/><rect y="16" width="13" height="13" rx="1.5"/><rect x="16" width="13" height="13" rx="1.5"/>
+      <path d="m17 22.1 4 4.1 7-8.5" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </svg>
+    PixelAudit
+  </div>
+  <nav aria-label="Language">
+    <a id="lang-zh" lang="zh-CN" href="#zh">中文</a><a id="lang-en" lang="en" href="#en">English</a>
+  </nav>
+</div>
+</header>
+<main class="wrap">
+<section class="hero">
+  <div class="intro">
+    <div class="eyebrow"><i aria-hidden="true"></i><span lang="zh-CN">离线对照 · 未运行模型</span><span lang="en">Offline comparison · No model run</span></div>
+    <h1><span lang="zh-CN">Python 正常，<br><span class="token">C++</span> 结果变了。<span class="cta-line">先看模型到底收到了什么。</span></span><span lang="en">Python works. <span class="token">C++</span> disagrees. Check what reaches the model.</span></h1>
+    <p class="purpose"><span lang="zh-CN">PixelAudit 在本机对照两端的视觉预处理记录。放大这一行，看看哪一侧已经开始补边，再看重新计算后的结果。</span><span lang="en">PixelAudit compares vision preprocessing records on your machine. Inspect row 499, see where padding starts, then check the result of a second run.</span></p>
+    <a class="primary jump" id="inspect-row" href="#row-evidence"><span lang="zh-CN">查看这一行</span><span lang="en">Inspect row 499</span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v15m-6-6 6 6 6-6"/></svg></a>
+    <noscript><a class="primary static-en" id="inspect-row-en" href="#row-en" lang="en">Inspect row 499<svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v15m-6-6 6 6 6-6"/></svg></a></noscript>
+    <small class="scope"><span lang="zh-CN">合成案例，坐标从 0 开始。看图无需安装。</span><span lang="en">Synthetic example. Zero-based coordinates. No install needed to view it.</span></small>
+  </div>
+  <figure class="visual" id="hero-visual">
+    <div class="v-title"><b><span lang="zh-CN">模型输入</span><span lang="en">Model input</span></b><span class="mono">RGB · FP32 <span class="size">· 640 × 640</span></span></div>
+    <div class="graph">
+      <div class="pair sticky-labels">
+        <div class="side"><span lang="zh-CN">参考端</span><span lang="en">Reference</span><small><span lang="zh-CN">内容区</span><span lang="en">Content</span> <span class="mono">640 × 360</span></small></div>
+        <div class="side"><span lang="zh-CN">候选端</span><span lang="en">Candidate</span><small><span class="known"><span lang="zh-CN">内容区</span><span lang="en">Content</span> <span class="mono">640 × <span class="only-fault">359</span><span class="only-fixed">360</span></span></span><span class="only-missing"><span lang="zh-CN">缺少输入</span><span lang="en">Input missing</span></span></small></div>
+      </div>
+      <div class="whole">
+        <div class="caption"><span lang="zh-CN">整图定位</span><span lang="en">Full view</span><span><span lang="zh-CN">白线标记 y=499</span><span lang="en">White line at y=499</span></span></div>
+        <div class="pair">
+          <div class="canvas"><span class="zones" aria-hidden="true"></span><img id="full-ref" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAKACAIAAACDr150AAAICklEQVR42u3XMQ2AQBREQQ6oUUCBI7ysHwygidAhgwQXV3xmJGzzsi3JAAD0NZoAAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgAPin+bw2KxT27pMRCrvX0wiFPcdiBA8YABBgABBgAECAAUCAAQABBgABBgABBgAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYAAQYABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAEGAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYBMAgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwACDAACDAAIMAAIMAAgAADgAADAAIMAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwACDAACDAAIMAAIMAAgAADgAADAAIMAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwACDAAVNeSWAEAPGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAATYBAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwA9fIW/Dda+3g71AAAAAElFTkSuQmCC"><i></i><span class="marker mono">y=499</span></div>
+          <div class="canvas candidate"><span class="zones" aria-hidden="true"></span><img id="full-cand" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAKACAIAAACDr150AAAICklEQVR42u3XMQ2AQBREQQ6oUUCBI7ysHwygidAhgwQXV3xmJGzzsi3JAAD0NZoAAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgAPin+bw2KxT27pMRCrvX0wiFPcdiBA8YABBgABBgAECAAUCAAQABBgABBgABBgAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYAAQYABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAEGAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYBMAgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwACDAACDAAIMAAIMAAgAADgAADAAIMAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwACDAACDAAIMAAIMAAgAADgAADAAIMAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwAdNWSWAEAPGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAATYBAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDABFfYUqDdZ6W2NwAAAAAElFTkSuQmCC" data-fixed="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAKACAIAAACDr150AAAICklEQVR42u3XMQ2AQBREQQ6oUUCBI7ysHwygidAhgwQXV3xmJGzzsi3JAAD0NZoAAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgAPin+bw2KxT27pMRCrvX0wiFPcdiBA8YABBgABBgAECAAUCAAQABBgABBgABBgAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYAAQYABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAEGAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAEGAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgABBgAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAAQYABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYABAgAFAgAEAAQYAAQYABBgABBgAEGAAEGAAEGAAQIABQIABAAEGAAEGAAQYAAQYABBgABBgABBgAECAAUCAAQABBgABBgAEGAAEGAAQYAAQYAAQYBMAgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwACDAACDAAIMAAIMAAgAADgAADAAIMAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwACDAACDAAIMAAIMAAgAADgAADAAIMAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAAwACDAACDAACDAAIMAAIMAAgwAAgwACAAAOAAAMAAgwAAgwAAgwACDAAVNeSWAEAPGAAEGAAQIABQIABAAEGAAEGAAQYAAQYAATYBAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAIMAAgAADgAADAAIMAAIMAAgwAAgwACDAACDAACDAAIAAA4AAAwACDAACDAAIMAAIMAAgwAAgwAAgwACAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwACDAACDAAIMAAIMAAgwAAgwACAAAOAAAOAAAMAAgwAAgwACDAACDAAIMAAIMAAgAADgAADgAADAAIMAAIMAAgwAAgwACDAACDAAIAAA4AAA4AAAwA9fIW/Dda+3g71AAAAAElFTkSuQmCC"><i></i><span class="marker mono">y=499</span><span class="unknown"><span lang="zh-CN">未核</span><span lang="en">Unknown</span></span></div>
+        </div>
+      </div>
+      <div class="zoom">
+        <div class="caption"><span lang="zh-CN">局部放大</span><span lang="en">Enlarged row</span><span class="mono">y=499</span></div>
+        <div class="pair">
+          <div><div class="strip"><span class="zones" aria-hidden="true"></span><img id="zoom-ref" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAKUlEQVR42mOU8ZvEMAqGL/jrzzwaCMMY3JNZNRoIwxg8ncs3GgjDGAAA38sFgTp/yZQAAAAASUVORK5CYII="></div><strong class="legend"><span lang="zh-CN">图像内容</span><span lang="en">Image content</span></strong></div>
+          <div><div class="strip candidate"><span class="zones short" aria-hidden="true"></span><img id="zoom-cand" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAGklEQVR42mMsKipiGAWjYBSMglEwCkYBfQEAE0IBWPH4VI0AAAAASUVORK5CYII=" data-fixed="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAKUlEQVR42mOU8ZvEMAqGL/jrzzwaCMMY3JNZNRoIwxg8ncs3GgjDGAAA38sFgTp/yZQAAAAASUVORK5CYII="></div><strong class="legend"><span class="only-fault"><span lang="zh-CN">灰色补边</span><span lang="en">Gray padding</span></span><span class="only-fixed"><span lang="zh-CN">图像内容</span><span lang="en">Image content</span></span><span class="only-missing"><span lang="zh-CN">未核</span><span lang="en">Unknown</span></span></strong></div>
+        </div>
+      </div>
+      <div class="absolute">
+        <div class="caption"><span lang="zh-CN">绝对差</span><span lang="en">Absolute difference</span><span class="known"><span lang="zh-CN">逐像素取 RGB 最大值</span><span lang="en">Maximum over RGB</span></span><span class="only-missing"><span lang="zh-CN">无法比较</span><span lang="en">Unavailable</span></span></div>
+        <div class="strip candidate"><img id="zoom-abs" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAAAAABr1UCrAAAAGUlEQVR42mMMYxjcgHmQu09nkLvv6SB3HwCn0QFsrADtkwAAAABJRU5ErkJggg==" data-fixed="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAAAAABr1UCrAAAAD0lEQVR42mNgGAWjYAABAAKBAAETZK2oAAAAAElFTkSuQmCC"></div>
+      </div>
+      <a class="jump cover" id="visual-jump" href="#row-evidence"><span class="sr"><span lang="zh-CN">查看这一行</span><span lang="en">Inspect row 499</span></span></a>
+      <noscript><a class="cover static-en" id="visual-jump-en" href="#row-en" lang="en"><span class="sr">Inspect row 499</span></a></noscript>
+    </div>
+    <div class="display-mode">
+      <small><span lang="zh-CN">灰阶区分图像分区与补边，数值取自原数组。</span><span lang="en">Grays mark content zones and padding. Values use the original arrays.</span></small>
+      <label><input type="checkbox" id="raw-rgb" autocomplete="off"><span lang="zh-CN">查看原色</span><span lang="en">Show RGB</span></label>
+    </div>
+    <figcaption><span lang="zh-CN">合成案例 · 两套 Python 实现模拟不同取整规则，未运行模型。</span><span lang="en">Synthetic example. Two Python implementations simulate rounding choices. No model ran.</span></figcaption>
+  </figure>
+</section>
+
+<span id="row-en"></span>
+<section id="row-evidence" class="card" tabindex="-1" aria-labelledby="row-heading">
+  <div class="section-head">
+    <h2 id="row-heading"><span lang="zh-CN">同一行，三次记录</span><span lang="en">One row, three runs</span></h2>
+    <div class="segment interactive" role="group" aria-labelledby="row-heading">
+      <button data-state="fault" aria-pressed="true"><span lang="zh-CN">发现差异</span><span lang="en">Mismatch</span></button>
+      <button data-state="fixed" aria-pressed="false"><span lang="zh-CN">按相同规则重跑</span><span lang="en">Same-rule rerun</span></button>
+      <button data-state="missing" aria-pressed="false"><span lang="zh-CN">缺少输入</span><span lang="en">Missing input</span></button>
+    </div>
+  </div>
+  <p class="sub"><span lang="zh-CN">切换仅展示已保存的合成记录。坐标从 0 开始，顺序为 [x,y,c]。</span><span lang="en">These are saved synthetic results. Coordinates are zero-based [x,y,c].</span></p>
+  <div id="verdict" aria-live="polite" aria-atomic="true">
+    <div class="decision">
+      <div class="status"><b><span class="only-fault"><span lang="zh-CN">超差</span><span lang="en">Over tolerance</span></span><span class="only-fixed"><span lang="zh-CN">本次通过</span><span lang="en">Passed this run</span></span><span class="only-missing"><span lang="zh-CN">未核</span><span lang="en">Unverified</span></span></b><span class="mono" id="state-tag"><span class="only-fault">DIFF / 1</span><span class="only-fixed">PASS / 0</span><span class="only-missing">INCOMPLETE / 2</span></span></div>
+      <h3 id="finding"><span class="only-fault"><span lang="zh-CN">参考端还有内容，候选端已开始补边。</span><span lang="en">Only the candidate has padding here.</span></span><span class="only-fixed"><span lang="zh-CN">这个合成样本的四个阶段均通过。</span><span lang="en">All four stages pass for this synthetic sample.</span></span><span class="only-missing"><span lang="zh-CN">缺少候选端模型输入，无法比较，请补采。</span><span lang="en">Candidate input missing. Capture it to compare.</span></span></h3>
+      <p id="advice"><span class="only-fault"><span lang="zh-CN">先查两端怎样把高度 359.5 取整。</span><span lang="en">Check how each side rounded 359.5.</span></span><span class="only-fixed"><span lang="zh-CN">仍须核对模型输出和后处理，运行实际业务回归。</span><span lang="en">Check model outputs and postprocessing, then run application regression tests.</span></span><span class="only-missing"><span lang="zh-CN">在模型调用前采集候选输入，再重新比较。</span><span lang="en">Capture the candidate tensor just before inference, then compare again.</span></span></p>
+    </div>
+    <div class="metrics"><div><span lang="zh-CN">超差像素</span><span lang="en">Pixels over tolerance</span><b id="pixels"><span class="only-fault">640</span><span class="only-fixed">0</span><span class="only-missing"><span lang="zh-CN">未知</span><span lang="en">Unknown</span></span></b><small><span class="only-missing"><span lang="zh-CN">标量数</span><span lang="en">Scalar count</span> </span><span id="elements"><span class="only-fault">1,920</span><span class="only-fixed">0</span><span class="only-missing"><span lang="zh-CN">未知</span><span lang="en">Unknown</span></span></span><span class="known"> <span lang="zh-CN">个标量</span><span lang="en">scalar values</span></span></small></div>
+    <div><span lang="zh-CN">最大绝对差</span><span lang="en">Max absolute error</span><b id="peak"><span class="only-fault">0.521569</span><span class="only-fixed">0</span><span class="only-missing"><span lang="zh-CN">未知</span><span lang="en">Unknown</span></span></b><small class="mono" id="coordinate"><span class="only-fault">[320,499,0]</span><span class="only-fixed">SYNTHETIC_ONLY</span><span class="only-missing"><span lang="zh-CN">未核</span><span lang="en">Unverified</span></span></small></div></div>
+  </div>
+  <div id="row-grid">
+    <div class="axis mono">y</div><b><span lang="zh-CN">参考端</span><span lang="en">Reference</span></b><b><span lang="zh-CN">候选端</span><span lang="en">Candidate</span></b>
+    <span class="axis mono">498</span><div><span class="zones" aria-hidden="true"></span><img id="row-498-ref" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAKUlEQVR42mOU8ZvEMAqGL/jrzzwaCMMY3JNZNRoIwxg8ncs3GgjDGAAA38sFgTp/yZQAAAAASUVORK5CYII="></div><div class="candidate"><span class="zones" aria-hidden="true"></span><img id="row-498-cand" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAKUlEQVR42mOU8ZvEMAqGL/jrzzwaCMMY3JNZNRoIwxg8ncs3GgjDGAAA38sFgTp/yZQAAAAASUVORK5CYII=" data-fixed="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAKUlEQVR42mOU8ZvEMAqGL/jrzzwaCMMY3JNZNRoIwxg8ncs3GgjDGAAA38sFgTp/yZQAAAAASUVORK5CYII="></div>
+    <strong class="axis mono">499</strong><div class="probe"><span class="zones" aria-hidden="true"></span><img id="row-499-ref" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAKUlEQVR42mOU8ZvEMAqGL/jrzzwaCMMY3JNZNRoIwxg8ncs3GgjDGAAA38sFgTp/yZQAAAAASUVORK5CYII="></div><div class="probe candidate"><span class="zones short" aria-hidden="true"></span><img id="row-499-cand" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAGklEQVR42mMsKipiGAWjYBSMglEwCkYBfQEAE0IBWPH4VI0AAAAASUVORK5CYII=" data-fixed="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAKUlEQVR42mOU8ZvEMAqGL/jrzzwaCMMY3JNZNRoIwxg8ncs3GgjDGAAA38sFgTp/yZQAAAAASUVORK5CYII="><span class="unknown"><span lang="zh-CN">未核</span><span lang="en">Unknown</span></span></div>
+    <span class="axis mono">500</span><div><span class="zones pad" aria-hidden="true"></span><img id="row-500-ref" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAGklEQVR42mMsKipiGAWjYBSMglEwCkYBfQEAE0IBWPH4VI0AAAAASUVORK5CYII="></div><div class="candidate"><span class="zones pad" aria-hidden="true"></span><img id="row-500-cand" alt="" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAGklEQVR42mMsKipiGAWjYBSMglEwCkYBfQEAE0IBWPH4VI0AAAAASUVORK5CYII=" data-fixed="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAoAAAAABCAIAAADB3IggAAAAGklEQVR42mMsKipiGAWjYBSMglEwCkYBfQEAE0IBWPH4VI0AAAAASUVORK5CYII="></div>
+  </div>
+  <p class="sub"><span lang="zh-CN">整行纵向放大，三角标记指向 x=320。默认灰阶仅表示分区。</span><span lang="en">Rows stretched vertically. The triangle marks x=320. Default gray levels indicate zones only.</span></p>
+  <p id="measured"><span class="only-fault"><span lang="zh-CN">只有 y=499 超差。参考端的内容到这一行，候选端只到 y=498。x=320 处的红色分量分别为 247/255 和 114/255。</span><span lang="en">Only row 499 exceeds tolerance. The reference ends here, while candidate content ends at row 498. At x=320, red is 247/255 versus 114/255.</span></span><span class="only-fixed"><span lang="zh-CN">本次独立重跑后，两端在 y=499 都是图像内容。x=320 处的红色分量均为 247/255。</span><span lang="en">In this separate rerun both sides still have content at y=499. Red is 247/255 on both sides at x=320.</span></span><span class="only-missing"><span lang="zh-CN">右边的斜纹表示未采集。没有候选端模型输入，就无法核对本行数值，也无法统计超差数量。</span><span lang="en">Hatching marks missing data. Without the candidate tensor, neither this row nor the counts can be checked.</span></span></p>
+  <ol class="stages" id="stages">
+    <li id="stage-decoded"><b><span lang="zh-CN">解码</span><span lang="en">Decode</span></b><code>decoded</code><span><span class="only-fault">PASS</span><span class="only-fixed">PASS</span><span class="only-missing">PASS</span></span></li>
+    <li id="stage-resized"><b><span lang="zh-CN">缩放</span><span lang="en">Resize</span></b><code>resized</code><span><span class="only-fault">DIFF</span><span class="only-fixed">PASS</span><span class="only-missing">PASS</span></span><small class="only-fault"><span lang="zh-CN">首处尺寸冲突，无法逐点相减</span><span lang="en">First shape conflict. No subtraction.</span></small></li>
+    <li id="stage-letterbox"><b><span lang="zh-CN">补边</span><span lang="en">Pad</span></b><code>letterbox</code><span><span class="only-fault">DIFF</span><span class="only-fixed">PASS</span><span class="only-missing">PASS</span></span><small class="only-fault"><span lang="zh-CN">首次可量出数值差异</span><span lang="en">First measurable difference</span></small></li>
+    <li id="stage-model_input"><b><span lang="zh-CN">模型输入</span><span lang="en">Model input</span></b><code>model_input</code><span><span class="only-fault">DIFF</span><span class="only-fixed">PASS</span><span class="only-missing">INCOMPLETE</span></span></li>
+  </ol>
+  <details id="source-details">
+    <summary><span lang="zh-CN">查看取整规则、原始值与证据出处</span><span lang="en">Rounding, raw values and sources</span></summary>
+    <p><span lang="zh-CN">把 1280 × 719 的合成图缩到宽 640，理想高度为 359.5。参考端按最近偶数取整得到 360。</span><span lang="en">Resizing a synthetic 1280 × 719 image to width 640 gives an ideal height of 359.5. The reference rounds ties to even, giving 360.</span>
+    <span class="only-fault"><span lang="zh-CN">候选端截断得到 359。两端上方都补 140 行，下方分别补 140 和 141 行。</span><span lang="en">The candidate truncates to 359. Both add 140 rows on top. The bottom pads are 140 and 141 rows.</span></span><span class="aligned"><span lang="zh-CN">两端均取 360，上下各补 140 行。</span><span lang="en">Both sides use 360 with 140 rows of padding above and below.</span></span></p>
+    <p class="only-fault"><span lang="zh-CN">缩放后形状不一致。补边画布为 BGR，峰位 [320,499,2]，最大差 133。模型输入为 RGB，首处超差 [0,499,0]，峰位 [320,499,0]，最大绝对差为</span><span lang="en">Resized shapes differ. On the BGR canvas the peak is 133 at [320,499,2]. In the RGB input the first mismatch is [0,499,0] and the peak at [320,499,0] is</span> <code>0.52156862616539</code></p>
+    <p><span lang="zh-CN">约定</span><span lang="en">Contract</span> <code>FP32 · NCHW · RGB · [1,3,640,640]</code><br><code>atol=1e−6 · rtol=0</code></p>
+    <p><span lang="zh-CN">绝对差图以黑色表示 0，白色表示 1。逐像素取 RGB 三通道中绝对差最大的值，灰度取整至 8 位。读数来自原数组。</span><span lang="en">Black is 0 and white is 1. The largest absolute RGB error per pixel is rounded to 8-bit gray for display. Readings use the source arrays.</span></p>
+    <p><span lang="zh-CN">模型输入 [320,499,0] 的参考值与候选值</span><span lang="en">Reference and candidate at [320,499,0]</span><br><code>0.9686274528503418 · <span class="only-fault">0.4470588266849518</span><span class="only-fixed">0.9686274528503418</span><span class="only-missing"><span lang="zh-CN">未采集</span><span lang="en">Not captured</span></span></code></p>
+    <dl class="source">
+      <div><dt><span lang="zh-CN">本轮报告</span><span lang="en">Current report</span></dt><dd><code id="report-file"><span class="only-fault">report-fault/report.json</span><span class="only-fixed">report-fixed/report.json</span><span class="only-missing">report-missing/report.json</span></code><br><code id="report-field">/cases/0/stages/model_input/<span class="known">metrics</span><span class="only-missing">cand_codes</span></code></dd></div>
+      <div><dt>SHA-256</dt><dd><code id="report-sha"><span class="only-fault">3c3a0a9097928c8975b9a29fed74cde4f28eed19addf645a1bc21a3c7b3b2146</span><span class="only-fixed">e9e71f4477776cc06dcfdf049b7a8d2f744803b73473a8147aaeb47e078469ed</span><span class="only-missing">9f0e29caf8a21aae33ef48c1ac36038002a61440f1da53aa165e04c64d3ffb90</span></code></dd></div>
+      <div><dt>review_sha256</dt><dd><code><span class="only-fault">a86666b0241267e7f27cea4c042911706ecba8d4ac289bc82f7883f242558ff5</span><span class="only-fixed">6ec3f90a92260a1dfa4558e80ab85db01974aa215775236346b861d31fc2d741</span><span class="only-missing">c167e0ecab2696055d4e8e542c8ccd42573ba50bd338a044ece08eb3b44d2e99</span></code></dd></div>
+      <div><dt><span lang="zh-CN">决策</span><span lang="en">Decision</span></dt><dd><code><span class="only-fault">HOLD</span><span class="only-fixed">SYNTHETIC_ONLY</span><span class="only-missing">HOLD</span></code> · <span lang="zh-CN">合成样本，不作上线依据。</span><span lang="en">Synthetic sample. No release approval.</span></dd></div>
+    </dl>
+    <p><span lang="zh-CN">用相同版本运行示例 examples/y499.py 可生成配套记录。证据位置相对于该脚本的输出目录。</span><span lang="en">Run examples/y499.py with the same version for the companion records. Locations are relative to its output directory.</span></p>
+  </details>
+  <noscript><p><span lang="zh-CN">静态视图展示故障。按相同规则重跑后，本合成样本四阶段通过。缺少候选端最终输入时，无法比较，请补采。</span><span lang="en">This static view shows the mismatch. The rerun passes all four stages for this synthetic sample. If the candidate tensor is missing, capture it before comparing.</span></p></noscript>
+  <div class="copy-row interactive"><button class="secondary" id="evidence-copy"><span lang="zh-CN">复制本轮结论与出处</span><span lang="en">Copy finding and citation</span></button><small><span lang="zh-CN">仅含结论、相对位置、报告摘要与下一步。</span><span lang="en">Includes the finding, relative location, report digest and next step.</span></small></div>
+</section>
+<section id="next" class="card" aria-labelledby="try">
+  <div class="section-head"><h2 id="try"><span lang="zh-CN">换成你手上的材料</span><span lang="en">Try your own inputs</span></h2><small><span lang="zh-CN">仅预览，页面不执行命令。</span><span lang="en">Preview only. No commands run here.</span></small></div>
+  <p class="sub"><span lang="zh-CN">本页可离线查看。要运行命令，请先核对并解压可信的源码包，在源码根目录运行 <code>cargo build --release --locked</code>。需要 Rust 1.88 或更高版本。练习数据位于 <code>examples/start/</code>。每次选用新输出名。</span><span lang="en">This page works offline. To run commands, verify and extract the source archive first. From its root, run <code>cargo build --release --locked</code> with Rust 1.88 or newer. Practice inputs are under <code>examples/start/</code>. Choose a fresh output name.</span></p>
+  <div class="choose interactive">
+    <label for="route"><span lang="zh-CN">你手上有什么？</span><span lang="en">What do you have?</span></label>
+    <select id="route">
+      <option value="diff" data-en="Two NPY files">两份 NPY 数组</option>
+      <option value="batch" data-en="A prepared batch">一批记录</option>
+      <option value="source" data-en="Source code only">只有源码</option>
+      <option value="inspect" data-en="An existing report directory">已有结果目录</option>
+      <option value="recheck" data-en="Previous run and new batch">旧候选与新批次</option>
+      <option value="summary" data-en="A batch for JSON review">整批摘要与归档</option>
+      <option value="demo" data-en="No data yet">先看合成演示</option>
+    </select>
+    <div class="segment" role="group" aria-labelledby="try">
+      <button id="self" aria-pressed="true"><span lang="zh-CN">自己看</span><span lang="en">Run locally</span></button>
+      <button id="agent" aria-pressed="false"><span lang="zh-CN">交给 Agent</span><span lang="en">Ask an Agent</span></button>
+    </div>
+  </div>
+  <div id="manual">
+    <div class="command"><code id="cmd"><span class="token">./pixelaudit</span> <span class="token">diff</span> <span class="token">examples/start/ref.npy</span> <span class="token">examples/start/cand.npy</span> <span class="token">--explain</span> <span class="token">-o</span> <span class="token">input.html</span></code><button id="command-copy" class="interactive"><span lang="zh-CN">复制命令</span><span lang="en">Copy command</span></button></div>
+    <dl class="steps" aria-live="polite">
+      <div><dt><span lang="zh-CN">准备</span><span lang="en">Prepare</span></dt><dd id="need"><span lang="zh-CN">两份 NPY，参考在前，候选在后</span><span lang="en">Two NPY files, reference first and candidate second</span></dd></div>
+      <div><dt><span lang="zh-CN">预期</span><span lang="en">Expect</span></dt><dd id="expect"><span lang="zh-CN">随包练习返回 1，1 个像素、3 个标量超差。默认两项容差为 0。</span><span lang="en">The bundled pair exits 1. One pixel and three scalars differ. Both tolerances default to zero.</span></dd></div>
+      <div><dt><span lang="zh-CN">查看</span><span lang="en">Open</span></dt><dd id="output"><span lang="zh-CN">input.html，默认不嵌入整图</span><span lang="en">input.html, without full images by default</span></dd></div>
+      <div><dt><span lang="zh-CN">遇到问题</span><span lang="en">Recovery</span></dt><dd id="recovery"><span lang="zh-CN">已有文件改用 -o input-new.html。布局有歧义先核对真实通道轴，再指定 --layout。</span><span lang="en">If occupied, use -o input-new.html. For ambiguous layouts check the actual channel axis before setting --layout.</span></dd></div>
+    </dl>
+    <details><summary><span lang="zh-CN">支持哪些数组？</span><span lang="en">Which arrays are supported?</span></summary>
+      <p><span lang="zh-CN">NPY 1.0，C 顺序，单图三通道 HWC、NCHW 或 NHWC。类型为 uint8 或小端 float32。有歧义时按实际布局指定 --layout。diff 默认两项容差均为 0，报告不嵌入整图。只有确认原始数据可写入本地报告后，才使用 --preview local，预览受容量限制。</span><span lang="en">Use NPY 1.0, C order, one three-channel image in HWC, NCHW or NHWC. Choose uint8 or little-endian float32. Specify --layout if ambiguous. Both diff tolerances default to zero. Full images are omitted. Only use --preview local if embedding raw data in the report is acceptable. Preview limits apply.</span></p>
+    </details>
+  </div>
+  <div id="delegated">
+    <h3><span lang="zh-CN">只读委托</span><span lang="en">Read-only handoff</span></h3>
+    <p id="agent-scope"></p>
+    <div class="command"><p id="handoff"><span lang="zh-CN">请只读检查我指定的两端记录，用本机 PixelAudit 给出结论、证据位置、缺失项和下一步。新报告只写到我指定的空目录。未经许可不运行采集程序、不改工程、不上传数据。</span><span lang="en">Use local PixelAudit to check the two records I specify. Report the verdict, evidence location, gaps and next step. Write new reports only to the empty directory I designate. Ask before running producers, editing the project or uploading data.</span></p><button id="agent-copy" class="interactive"><span lang="zh-CN">复制只读委托</span><span lang="en">Copy handoff</span></button></div>
+    <p><span lang="zh-CN">先确认本机 CLI 和 Skill 版本。没有材料时先列缺项。不要把业务记录或原图粘到对话中。</span><span lang="en">Check local CLI and Skill versions. List missing evidence first. Keep real records and images out of the chat.</span></p>
+    <details><summary><span lang="zh-CN">需要修改时另行授权</span><span lang="en">Separate authorization for changes</span></summary>
+      <p><span lang="zh-CN">单独指定可改动的副本、允许修改的文件、回归命令和停止条件。得到明确许可后才可采集或改动。保留改前与改后证据。</span><span lang="en">Specify the editable copy, allowed files, regression command and stop conditions separately. Wait for explicit permission before capture or edits. Keep before and after evidence.</span></p>
+    </details>
+  </div>
+</section>
+</main>
+<footer class="wrap"><strong>PixelAudit · 0.1.0</strong><small><span lang="zh-CN">此页仅含合成数据。分享真实报告前请复核隐私与权限。</span><span lang="en">Synthetic data only. Review privacy and permissions before sharing real reports.</span></small></footer>
+<div role="status" id="copy-status"></div>
+<dialog id="fallback-dialog" aria-labelledby="copy-title">
+  <h3 id="copy-title"><span lang="zh-CN">请手动复制下方已选文字</span><span lang="en">Copy the selected text manually</span></h3>
+  <textarea id="copy-fallback" readonly spellcheck="false" aria-labelledby="copy-title"></textarea>
+  <button class="secondary" id="dismiss"><span lang="zh-CN">关闭</span><span lang="en">Close</span></button>
+</dialog>
+<script type="application/json" id="entries">{"format":"pixelaudit.entry/1","routes":[{"id":"diff","command":"./pixelaudit diff examples/start/ref.npy examples/start/cand.npy --explain -o input.html","zh":{"need":"两份 NPY，参考在前，候选在后","expect":"随包练习返回 1，1 个像素、3 个标量超差。默认两项容差为 0。","output":"input.html，默认不嵌入整图","recovery":"已有文件改用 -o input-new.html。布局有歧义先核对真实通道轴，再指定 --layout。"},"en":{"need":"Two NPY files, reference first and candidate second","expect":"The bundled pair exits 1. One pixel and three scalars differ. Both tolerances default to zero.","output":"input.html, without full images by default","recovery":"If occupied, use -o input-new.html. For ambiguous layouts check the actual channel axis before setting --layout."}},{"id":"demo","command":"./pixelaudit demo --preview local -o demo","zh":{"need":"没有自有数据，先看内置合成示例","expect":"生成成功返回 0，首例故意有差异。","output":"demo/index.html","recovery":"重名改用 -o demo-new。若需验包，先用 demo/evidence 里的记录另做 compare。"},"en":{"need":"No data yet, use the built-in synthetic demo","expect":"Exit 0 means the demo was generated. Its first example differs on purpose.","output":"demo/index.html","recovery":"Use -o demo-new if occupied. For inspect, first run compare on the records in demo/evidence."}},{"id":"batch","command":"./pixelaudit compare --batch records -o audit","zh":{"need":"records 下有 suite.json、policy.json、reference/、candidate/ 和 originals/","expect":"0 通过，1 有差异，2 缺证或操作失败。核对状态和检查范围。","output":"audit/index.html 和 audit/report.json","recovery":"缺材料时取回同批文件。输出已存在时改用 -o audit-new。"},"en":{"need":"records containing suite.json, policy.json, reference/, candidate/ and originals/","expect":"Exit 0 for pass, 1 for differences, 2 for missing evidence or an error. Check status and scope.","output":"audit/index.html and audit/report.json","recovery":"Restore missing files from the same batch. If occupied, use -o audit-new."}},{"id":"summary","command":"./pixelaudit compare --batch records --summary -o compact","zh":{"need":"同一批记录，先找少数例外","expect":"检查 operation_status、业务状态和未展示组数，保留 review_sha256。","output":"终端 JSON 和 compact/ 归档，无 HTML","recovery":"缺少附件请补原件。要看网页，另用普通 compare 和新输出目录。"},"en":{"need":"The same batch, to find outliers first","expect":"Check operation_status, verdict and remaining groups. Keep review_sha256.","output":"JSON on stdout and the compact/ archive, no HTML","recovery":"Restore missing attachments. For a page, run plain compare in a fresh output directory."}},{"id":"inspect","command":"./pixelaudit inspect audit --summary","zh":{"need":"已有完整结果目录 audit","expect":"read_status=OK 表示读档成功，仍返回原业务码。","output":"终端 JSON，只读，无新文件","recovery":"按报告序号查样本，从 1 开始，首查的 review_sha256 传给 --expect。摘要不符先取回同轮原件。"},"en":{"need":"An existing complete audit directory","expect":"read_status=OK confirms the read. The original verdict sets the exit code.","output":"Read-only JSON on stdout, no new files","recovery":"Use the one-based report position. Pass the first review_sha256 to --expect. If it differs, retrieve the matching archive."}},{"id":"recheck","command":"./pixelaudit recheck --previous-run previous --batch records -o after","zh":{"need":"旧候选 previous 与使用相同参考和策略的新批次 records","expect":"重算旧轮并比较变化。按本轮状态读取 0、1 或 2。","output":"after/index.html 和 after/changes.json","recovery":"读档用 inspect after --summary --previous after/previous.json。跨引擎时取原记录同版重算。"},"en":{"need":"Prior candidate previous and new records using the same reference and policy","expect":"Recompute the prior run and compare changes. The current status sets exit 0, 1 or 2.","output":"after/index.html and after/changes.json","recovery":"Read with inspect after --summary --previous after/previous.json. Across engine versions recompute from the original records."}},{"id":"source","command":"./pixelaudit guide connect","zh":{"need":"只有源码，先找 Python 与 C++17 送模前的 CPU 缓冲区","expect":"只看接线即可退出。获准后核对两端程序和摘要，再输入 RUN。","output":"提示写到终端。授权采集后查看新目录中的 report/index.html 和 capture-scope.json","recovery":"没有授权就输入 q 取消，不执行生产者。必要时在授权副本重新接线。"},"en":{"need":"Source only, locate the Python and C++17 CPU buffers right before inference","expect":"Read the wiring instructions and exit. Only after authorization, verify both executables and hashes before typing RUN.","output":"Terminal guidance. Authorized capture writes report/index.html and capture-scope.json in the chosen directory","recovery":"Without authorization enter q to cancel. Rewire only in a permitted copy."}}],"handoff":{"zh":"请只读检查我指定的两端记录，用本机 PixelAudit 给出结论、证据位置、缺失项和下一步。新报告只写到我指定的空目录。未经许可不运行采集程序、不改工程、不上传数据。","en":"Use local PixelAudit to check the two records I specify. Report the verdict, evidence location, gaps and next step. Write new reports only to the empty directory I designate. Ask before running producers, editing the project or uploading data."}}</script>
+<script>(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const all = selector => [...document.querySelectorAll(selector)];
+  const root = document.documentElement;
+  const entries = JSON.parse($('entries').textContent);
+  const states = all('button[data-state]');
+  const languages = ['zh','en'];
+  const options = all('#route option');
+  const rasters = all('img[data-fixed]');
+  const initial = new Map(rasters.map(img => [img,img.getAttribute('src')]));
+  let delegated = false;
+  let locale = location.hash === '#en' ? 'en' : 'zh';
+  let copyId = 0;
+  for (const option of options) option.dataset.zh = option.textContent;
+  const t = (zh,en) => locale === 'zh' ? zh : en;
+  function choice() {
+    const route = entries.routes.find(item => item.id === $('route').value);
+    const args = [];
+    for (const arg of route.command.split(' ')) {
+      if (args.length) args.push(' ');
+      const word = document.createElement('span');
+      word.className = 'token';
+      word.textContent = arg;
+      args.push(word);
+    }
+    $('cmd').replaceChildren(...args);
+    for (const id of ['need','expect','output','recovery']) $(id).textContent = route[locale][id];
+    const scope = {
+      diff: t('核对两份 NPY，参考在前。说明超差位置与未核项。','Compare two NPY files, reference first. Locate differences and list gaps.'),
+      demo: t('仅用随包合成示例，分清生成状态和首例差异。','Use the bundled demo only. Distinguish generation status from the first mismatch.'),
+      batch: t('先查整批结论与缺证，再从同一轮归档回查例外。','Check the batch verdict and gaps, then inspect outliers from that same archive.'),
+      summary: t('核对业务状态、剩余组数和同轮摘要，保留可复核的序号。','Check the verdict, remaining groups and digest. Keep sample numbers from that run.'),
+      inspect: t('只读核对已有归档，区分读档状态、业务结果和缺证。','Read only the archive. Separate read status, business verdict and missing evidence.'),
+      recheck: t('先核对旧候选、参考和策略。重算只写到指定的新目录。','Check the previous candidate, reference and policy. Recompute in a designated new directory only.'),
+      source: t('若仅有源码，只读定位两端送模前的采集点。不要启动程序。','With source only, locate both pre-inference capture points by reading code. Do not launch programs.')
+    };
+    $('agent-scope').textContent = t('另行说明材料和范围。','Specify the material and scope separately. ') + scope[route.id];
+    $('self').setAttribute('aria-pressed',String(!delegated));
+    $('agent').setAttribute('aria-pressed',String(delegated));
+    $('manual').hidden = delegated;
+    $('delegated').hidden = !delegated;
+    resetCopy();
+  }
+  function language(lang) {
+    locale = lang;
+    root.lang = t('zh-CN','en');
+    for (const id of languages) $('lang-'+id).setAttribute('aria-current',String(id === locale));
+    for (const option of options) option.textContent = option.dataset[locale];
+    choice();
+  }
+  function resetCopy() {
+    copyId++;
+    $('copy-status').textContent = '';
+    $('copy-fallback').value = '';
+  }
+  function show(run) {
+    resetCopy();
+    document.body.dataset.run = run;
+    for (const button of states) button.setAttribute('aria-pressed',String(button.dataset.state === run));
+    for (const img of rasters) {
+      if (run === 'missing') img.removeAttribute('src');
+      else img.src = run === 'fixed' ? img.dataset.fixed : initial.get(img);
+    }
+  }
+  function citation() {
+    const run = document.body.dataset.run;
+    const findings = {
+      fault: t('模型输入仅 y=499 超差，共 640 个像素、1,920 个标量。缩放时尺寸冲突，补边后首次可量出差异。','Only row 499 exceeds tolerance in the model input, with 640 pixels and 1,920 scalars. Shapes first conflict at resize. Values first differ after padding.'),
+      fixed: t('四阶段均通过，模型输入超差数量为 0。SYNTHETIC_ONLY。','All four stages pass. No model input values exceed tolerance. SYNTHETIC_ONLY.'),
+      missing: t('缺少候选端模型输入，无法比较，数量未知。','Candidate model input missing. Comparison unavailable and counts unknown.')
+    };
+    const field = run === 'missing' ? 'cand_codes' : 'metrics/different_pixels';
+    return [t('合成案例 · ','Synthetic example · ')+$('state-tag').innerText,
+      findings[run], $('advice').innerText,
+      t('模型效果未测。','Model effects untested.'),
+      'report-'+run+'/report.json#/cases/0/stages/model_input/'+field,
+      'SHA-256 '+$('report-sha').querySelector('.only-'+run).textContent].join('\n');
+  }
+  async function copy(text) {
+    resetCopy();
+    const request = copyId;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (request !== copyId) return;
+      $('copy-status').textContent = t('已复制','Copied');
+      setTimeout(() => { if (request === copyId) resetCopy(); },2200);
+    } catch {
+      if (request !== copyId) return;
+      const field = $('copy-fallback');
+      field.value = text;
+      $('fallback-dialog').showModal();
+      field.focus();
+      field.select();
+    }
+  }
+  for (const button of states) button.onclick = () => show(button.dataset.state);
+  for (const link of all('.jump')) link.onclick = event => {
+    event.preventDefault();
+    $('row-evidence').focus({preventScroll:true});
+    $('row-evidence').scrollIntoView({block:'start'});
+  };
+  for (const id of languages) $('lang-'+id).onclick = event => {
+    event.preventDefault();
+    history.replaceState(null,'','#'+id);
+    language(id);
+  };
+  window.addEventListener('hashchange',() => {
+    const lang = location.hash.slice(1);
+    if (languages.includes(lang)) language(lang);
+  });
+  $('route').onchange = choice;
+  $('self').onclick = () => { delegated = false; choice(); };
+  $('agent').onclick = () => { delegated = true; choice(); };
+  $('evidence-copy').onclick = () => copy(citation());
+  $('command-copy').onclick = () => copy($('cmd').textContent);
+  $('agent-copy').onclick = () => copy(entries.handoff[locale]);
+  $('dismiss').onclick = () => $('fallback-dialog').close();
+  $('fallback-dialog').onclose = resetCopy;
+  language(locale);
+  root.classList.add('js');
+})();
+</script>
+</body></html>

@@ -1,0 +1,27 @@
+[package]
+name = "pixelaudit"
+version = "0.1.0"
+license = "MIT"
+edition = "2024"
+rust-version = "1.88"
+description = "Offline comparison of vision preprocessing traces and NumPy arrays"
+
+[dependencies]
+base64 = "0.22"
+clap = { version = "4.5", features = ["derive"] }
+crc32fast = "1"
+flate2 = "1"
+getrandom = "0.4"
+png = "0.18"
+rustix = { version = "1", features = ["fs", "process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+tempfile = "3"
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+
+[build-dependencies]
+flate2 = "1"

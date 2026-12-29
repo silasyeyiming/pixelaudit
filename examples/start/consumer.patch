@@ -1,0 +1,16 @@
+--- a/examples/reference.py
++++ b/examples/reference.py
+@@ -17,4 +17,5 @@
+         rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
+     tensor = np.ascontiguousarray(rgb.transpose(2, 0, 1)[None], dtype=np.float32) / np.float32(255)
++    job.tensor(tensor)
+     assert np.isfinite(tensor).all()
+ 
+--- a/examples/candidate.cpp
++++ b/examples/candidate.cpp
+@@ -29,4 +29,5 @@
+       input[c * n + i] = rgb[3 * i + channel] / 255.0f;
+   }
++  job.tensor(input.data(), input.size(), h, w);
+   if (input.size() != n * 3) return 2;
+   return 0;

@@ -1,0 +1,367 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "run",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "enum": [
+        1
+      ]
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "suite_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "producer": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "kind": {
+          "enum": [
+            "synthetic",
+            "captured"
+          ]
+        },
+        "platform": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "model_family": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "libraries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "settings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "kind",
+        "platform",
+        "entry",
+        "model_family",
+        "libraries",
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "source_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "stages": {
+            "type": "object",
+            "properties": {
+              "decoded": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "pattern": "^data/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.npy$"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "shape": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8192
+                    },
+                    "minItems": 3,
+                    "maxItems": 4
+                  },
+                  "dtype": {
+                    "enum": [
+                      "|u1",
+                      "<f4"
+                    ]
+                  },
+                  "layout": {
+                    "enum": [
+                      "NCHW",
+                      "HWC",
+                      "NHWC"
+                    ]
+                  },
+                  "channels": {
+                    "enum": [
+                      "RGB",
+                      "BGR"
+                    ]
+                  }
+                },
+                "required": [
+                  "file",
+                  "sha256",
+                  "shape",
+                  "dtype",
+                  "layout",
+                  "channels"
+                ],
+                "additionalProperties": false
+              },
+              "resized": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "pattern": "^data/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.npy$"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "shape": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8192
+                    },
+                    "minItems": 3,
+                    "maxItems": 4
+                  },
+                  "dtype": {
+                    "enum": [
+                      "|u1",
+                      "<f4"
+                    ]
+                  },
+                  "layout": {
+                    "enum": [
+                      "NCHW",
+                      "HWC",
+                      "NHWC"
+                    ]
+                  },
+                  "channels": {
+                    "enum": [
+                      "RGB",
+                      "BGR"
+                    ]
+                  }
+                },
+                "required": [
+                  "file",
+                  "sha256",
+                  "shape",
+                  "dtype",
+                  "layout",
+                  "channels"
+                ],
+                "additionalProperties": false
+              },
+              "letterbox": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "pattern": "^data/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.npy$"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "shape": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8192
+                    },
+                    "minItems": 3,
+                    "maxItems": 4
+                  },
+                  "dtype": {
+                    "enum": [
+                      "|u1",
+                      "<f4"
+                    ]
+                  },
+                  "layout": {
+                    "enum": [
+                      "NCHW",
+                      "HWC",
+                      "NHWC"
+                    ]
+                  },
+                  "channels": {
+                    "enum": [
+                      "RGB",
+                      "BGR"
+                    ]
+                  }
+                },
+                "required": [
+                  "file",
+                  "sha256",
+                  "shape",
+                  "dtype",
+                  "layout",
+                  "channels"
+                ],
+                "additionalProperties": false
+              },
+              "model_input": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "pattern": "^data/[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\.npy$"
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "shape": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8192
+                    },
+                    "minItems": 3,
+                    "maxItems": 4
+                  },
+                  "dtype": {
+                    "enum": [
+                      "|u1",
+                      "<f4"
+                    ]
+                  },
+                  "layout": {
+                    "enum": [
+                      "NCHW",
+                      "HWC",
+                      "NHWC"
+                    ]
+                  },
+                  "channels": {
+                    "enum": [
+                      "RGB",
+                      "BGR"
+                    ]
+                  }
+                },
+                "required": [
+                  "file",
+                  "sha256",
+                  "shape",
+                  "dtype",
+                  "layout",
+                  "channels"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "geometry": {
+            "type": "object",
+            "properties": {
+              "resized_wh": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 8192
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "pad_ltrb": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 8192
+                },
+                "minItems": 4,
+                "maxItems": 4
+              },
+              "evidence": {
+                "enum": [
+                  "observed",
+                  "derived",
+                  "synthetic"
+                ]
+              }
+            },
+            "required": [
+              "resized_wh",
+              "pad_ltrb",
+              "evidence"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "source_sha256",
+          "stages"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 1000
+    }
+  },
+  "required": [
+    "schema",
+    "run_id",
+    "suite_sha256",
+    "producer",
+    "cases"
+  ],
+  "additionalProperties": false
+}

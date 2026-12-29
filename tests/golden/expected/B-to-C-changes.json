@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "previous_sha256": "80319c904cd54c3fd2f96df0fb8dc08cdbb81eff96376b5e19b0f329833eec3f",
+  "current_sha256": "0f0cbb31d6f91b0484f656bf30114622a6787e3c8155242621e3c6e46e95981c",
+  "environment_changes": [
+    "rounding=truncate -> nearest-even"
+  ],
+  "cases": [
+    {
+      "id": "bands-719",
+      "change": "resolved"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+name: PixelAudit source and synthetic preview
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out the revision under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare public test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++ pkg-config libpng-dev python3.12-venv
+          python3.12 -m venv "$RUNNER_TEMP/pa-preview"
+          "$RUNNER_TEMP/pa-preview/bin/python" -m pip install --only-binary=:all: -r tests/requirements.txt
+          echo "$RUNNER_TEMP/pa-preview/bin" >> "$GITHUB_PATH"
+          rustup component add rustfmt clippy
+
+      - name: Run public tests and the offline synthetic demo
+        run: bash scripts/public_test.sh
+
+      - name: Check minimum Rust separately
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.88.0 --profile minimal --no-self-update
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/pa-msrv"
+          cargo +1.88.0 build --locked --release
+          "$CARGO_TARGET_DIR/release/pixelaudit" --version

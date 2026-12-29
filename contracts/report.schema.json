@@ -1,0 +1,1226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "report",
+  "type": "object",
+  "properties": {
+    "schema": {
+      "enum": [
+        1
+      ]
+    },
+    "mode": {
+      "enum": [
+        "input",
+        "full"
+      ]
+    },
+    "scope": {
+      "enum": [
+        "synthetic",
+        "captured"
+      ]
+    },
+    "engine_version": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "policy": {
+      "type": "object",
+      "properties": {
+        "schema": {
+          "enum": [
+            1
+          ]
+        },
+        "policy_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "mode": {
+          "enum": [
+            "input",
+            "full"
+          ]
+        },
+        "target_wh": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "atol": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "rtol": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "schema",
+        "policy_id",
+        "mode",
+        "target_wh",
+        "atol",
+        "rtol"
+      ],
+      "additionalProperties": false
+    },
+    "ref_producer": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "kind": {
+          "enum": [
+            "synthetic",
+            "captured"
+          ]
+        },
+        "platform": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "model_family": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "libraries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "settings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "kind",
+        "platform",
+        "entry",
+        "model_family",
+        "libraries",
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "cand_producer": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "kind": {
+          "enum": [
+            "synthetic",
+            "captured"
+          ]
+        },
+        "platform": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "model_family": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "libraries": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "settings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "minItems": 1,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "kind",
+        "platform",
+        "entry",
+        "model_family",
+        "libraries",
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "policy_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "suite_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ref_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "cand_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "ref_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "cand_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "status": {
+      "enum": [
+        "PASS",
+        "DIFF",
+        "INCOMPLETE"
+      ]
+    },
+    "exit_code": {
+      "enum": [
+        0,
+        1,
+        2
+      ]
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "SCHEMA",
+          "CASE_SET",
+          "SOURCE_MISMATCH",
+          "HASH",
+          "MISSING",
+          "GEOMETRY_INVALID",
+          "LIMIT",
+          "UNSAFE_PATH",
+          "BASELINE_CHANGED",
+          "IO",
+          "SHAPE",
+          "ABI",
+          "NONFINITE",
+          "RANGE",
+          "GEOMETRY",
+          "VALUE"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 1000
+    },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "DIFF",
+              "INCOMPLETE"
+            ]
+          },
+          "first_diff": {
+            "enum": [
+              null,
+              "decoded",
+              "resized",
+              "letterbox",
+              "model_input"
+            ]
+          },
+          "last_match_before": {
+            "enum": [
+              null,
+              "decoded",
+              "resized",
+              "letterbox",
+              "model_input"
+            ]
+          },
+          "final_input": {
+            "enum": [
+              "PASS",
+              "DIFF",
+              "INCOMPLETE"
+            ]
+          },
+          "stages": {
+            "type": "object",
+            "properties": {
+              "decoded": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "PASS",
+                      "DIFF",
+                      "INCOMPLETE",
+                      "SKIP"
+                    ]
+                  },
+                  "codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "ref_codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "cand_codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "metrics": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "different_elements": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "different_pixels": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "max_abs": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "mean_abs": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "max_at_xyc": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 8192
+                                },
+                                "minItems": 3,
+                                "maxItems": 3
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "different_elements",
+                          "different_pixels",
+                          "max_abs",
+                          "mean_abs",
+                          "max_at_xyc"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "ref_shape": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8192
+                        },
+                        "minItems": 3,
+                        "maxItems": 4
+                      }
+                    ]
+                  },
+                  "cand_shape": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8192
+                        },
+                        "minItems": 3,
+                        "maxItems": 4
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "codes",
+                  "ref_codes",
+                  "cand_codes",
+                  "metrics",
+                  "ref_shape",
+                  "cand_shape"
+                ],
+                "additionalProperties": false
+              },
+              "resized": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "PASS",
+                      "DIFF",
+                      "INCOMPLETE",
+                      "SKIP"
+                    ]
+                  },
+                  "codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "ref_codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "cand_codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "metrics": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "different_elements": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "different_pixels": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "max_abs": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "mean_abs": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "max_at_xyc": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 8192
+                                },
+                                "minItems": 3,
+                                "maxItems": 3
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "different_elements",
+                          "different_pixels",
+                          "max_abs",
+                          "mean_abs",
+                          "max_at_xyc"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "ref_shape": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8192
+                        },
+                        "minItems": 3,
+                        "maxItems": 4
+                      }
+                    ]
+                  },
+                  "cand_shape": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8192
+                        },
+                        "minItems": 3,
+                        "maxItems": 4
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "codes",
+                  "ref_codes",
+                  "cand_codes",
+                  "metrics",
+                  "ref_shape",
+                  "cand_shape"
+                ],
+                "additionalProperties": false
+              },
+              "letterbox": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "PASS",
+                      "DIFF",
+                      "INCOMPLETE",
+                      "SKIP"
+                    ]
+                  },
+                  "codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "ref_codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "cand_codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "metrics": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "different_elements": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "different_pixels": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "max_abs": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "mean_abs": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "max_at_xyc": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 8192
+                                },
+                                "minItems": 3,
+                                "maxItems": 3
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "different_elements",
+                          "different_pixels",
+                          "max_abs",
+                          "mean_abs",
+                          "max_at_xyc"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "ref_shape": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8192
+                        },
+                        "minItems": 3,
+                        "maxItems": 4
+                      }
+                    ]
+                  },
+                  "cand_shape": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8192
+                        },
+                        "minItems": 3,
+                        "maxItems": 4
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "codes",
+                  "ref_codes",
+                  "cand_codes",
+                  "metrics",
+                  "ref_shape",
+                  "cand_shape"
+                ],
+                "additionalProperties": false
+              },
+              "model_input": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "PASS",
+                      "DIFF",
+                      "INCOMPLETE",
+                      "SKIP"
+                    ]
+                  },
+                  "codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "ref_codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "cand_codes": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "SCHEMA",
+                        "CASE_SET",
+                        "SOURCE_MISMATCH",
+                        "HASH",
+                        "MISSING",
+                        "GEOMETRY_INVALID",
+                        "LIMIT",
+                        "UNSAFE_PATH",
+                        "BASELINE_CHANGED",
+                        "IO",
+                        "SHAPE",
+                        "ABI",
+                        "NONFINITE",
+                        "RANGE",
+                        "GEOMETRY",
+                        "VALUE"
+                      ]
+                    },
+                    "minItems": 0,
+                    "maxItems": 1000
+                  },
+                  "metrics": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "different_elements": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "different_pixels": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 2147483647
+                          },
+                          "max_abs": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "mean_abs": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "max_at_xyc": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {
+                                "type": "array",
+                                "items": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 8192
+                                },
+                                "minItems": 3,
+                                "maxItems": 3
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "different_elements",
+                          "different_pixels",
+                          "max_abs",
+                          "mean_abs",
+                          "max_at_xyc"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "ref_shape": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8192
+                        },
+                        "minItems": 3,
+                        "maxItems": 4
+                      }
+                    ]
+                  },
+                  "cand_shape": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 8192
+                        },
+                        "minItems": 3,
+                        "maxItems": 4
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "status",
+                  "codes",
+                  "ref_codes",
+                  "cand_codes",
+                  "metrics",
+                  "ref_shape",
+                  "cand_shape"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "decoded",
+              "resized",
+              "letterbox",
+              "model_input"
+            ],
+            "additionalProperties": false
+          },
+          "ref_geometry": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "resized_wh": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8192
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "pad_ltrb": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 8192
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  "evidence": {
+                    "enum": [
+                      "observed",
+                      "derived",
+                      "synthetic"
+                    ]
+                  }
+                },
+                "required": [
+                  "resized_wh",
+                  "pad_ltrb",
+                  "evidence"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "cand_geometry": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "resized_wh": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 8192
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  },
+                  "pad_ltrb": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 8192
+                    },
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  "evidence": {
+                    "enum": [
+                      "observed",
+                      "derived",
+                      "synthetic"
+                    ]
+                  }
+                },
+                "required": [
+                  "resized_wh",
+                  "pad_ltrb",
+                  "evidence"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "SCHEMA",
+                "CASE_SET",
+                "SOURCE_MISMATCH",
+                "HASH",
+                "MISSING",
+                "GEOMETRY_INVALID",
+                "LIMIT",
+                "UNSAFE_PATH",
+                "BASELINE_CHANGED",
+                "IO",
+                "SHAPE",
+                "ABI",
+                "NONFINITE",
+                "RANGE",
+                "GEOMETRY",
+                "VALUE"
+              ]
+            },
+            "minItems": 0,
+            "maxItems": 1000
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "first_diff",
+          "last_match_before",
+          "final_input",
+          "stages",
+          "ref_geometry",
+          "cand_geometry",
+          "errors"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 1000
+    }
+  },
+  "required": [
+    "schema",
+    "mode",
+    "scope",
+    "engine_version",
+    "policy",
+    "ref_producer",
+    "cand_producer",
+    "policy_sha256",
+    "suite_sha256",
+    "ref_sha256",
+    "cand_sha256",
+    "ref_id",
+    "cand_id",
+    "status",
+    "exit_code",
+    "errors",
+    "cases"
+  ],
+  "additionalProperties": false
+}

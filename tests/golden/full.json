@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "policy_id": "strict-full",
+  "mode": "full",
+  "target_wh": [
+    640,
+    640
+  ],
+  "atol": 1e-06,
+  "rtol": 0
+}

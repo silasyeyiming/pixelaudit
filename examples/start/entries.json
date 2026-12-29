@@ -1,0 +1,121 @@
+{
+  "format": "pixelaudit.entry/1",
+  "routes": [
+    {
+      "id": "diff",
+      "command": "./pixelaudit diff ref.npy cand.npy --explain -o input.html",
+      "zh": {
+        "need": "两份 NPY，参考在前，候选在后",
+        "expect": "随包练习返回 1，1 个像素、3 个标量超差。默认两项容差为 0。",
+        "output": "input.html，默认不嵌入整图",
+        "recovery": "已有文件改用 -o input-new.html。布局有歧义先核对真实通道轴，再指定 --layout。"
+      },
+      "en": {
+        "need": "Two NPY files, reference first and candidate second",
+        "expect": "The bundled pair exits 1. One pixel and three scalars differ. Both tolerances default to zero.",
+        "output": "input.html, without full images by default",
+        "recovery": "If occupied, use -o input-new.html. For ambiguous layouts check the actual channel axis before setting --layout."
+      }
+    },
+    {
+      "id": "demo",
+      "command": "./pixelaudit demo --preview local -o demo",
+      "zh": {
+        "need": "没有自有数据，先看内置合成示例",
+        "expect": "生成成功返回 0，首例故意有差异。",
+        "output": "demo/index.html",
+        "recovery": "重名改用 -o demo-new。若需验包，先用 demo/evidence 里的记录另做 compare。"
+      },
+      "en": {
+        "need": "No data yet, use the built-in synthetic demo",
+        "expect": "Exit 0 means the demo was generated. Its first example differs on purpose.",
+        "output": "demo/index.html",
+        "recovery": "Use -o demo-new if occupied. For inspect, first run compare on the records in demo/evidence."
+      }
+    },
+    {
+      "id": "batch",
+      "command": "./pixelaudit compare --batch records -o audit",
+      "zh": {
+        "need": "records 下有 suite.json、policy.json、reference/、candidate/ 和 originals/",
+        "expect": "0 通过，1 有差异，2 缺证或操作失败。核对状态和检查范围。",
+        "output": "audit/index.html 和 audit/report.json",
+        "recovery": "缺材料时取回同批文件。输出已存在时改用 -o audit-new。"
+      },
+      "en": {
+        "need": "records containing suite.json, policy.json, reference/, candidate/ and originals/",
+        "expect": "Exit 0 for pass, 1 for differences, 2 for missing evidence or an error. Check status and scope.",
+        "output": "audit/index.html and audit/report.json",
+        "recovery": "Restore missing files from the same batch. If occupied, use -o audit-new."
+      }
+    },
+    {
+      "id": "summary",
+      "command": "./pixelaudit compare --batch records --summary -o compact",
+      "zh": {
+        "need": "同一批记录，先找少数例外",
+        "expect": "检查 operation_status、业务状态和未展示组数，保留 review_sha256。",
+        "output": "终端 JSON 和 compact/ 归档，无 HTML",
+        "recovery": "缺少附件请补原件。要看网页，另用普通 compare 和新输出目录。"
+      },
+      "en": {
+        "need": "The same batch, to find outliers first",
+        "expect": "Check operation_status, verdict and remaining groups. Keep review_sha256.",
+        "output": "JSON on stdout and the compact/ archive, no HTML",
+        "recovery": "Restore missing attachments. For a page, run plain compare in a fresh output directory."
+      }
+    },
+    {
+      "id": "inspect",
+      "command": "./pixelaudit inspect audit --summary",
+      "zh": {
+        "need": "已有完整结果目录 audit",
+        "expect": "read_status=OK 表示读档成功，仍返回原业务码。",
+        "output": "终端 JSON，只读，无新文件",
+        "recovery": "按报告序号查样本，从 1 开始，首查的 review_sha256 传给 --expect。摘要不符先取回同轮原件。"
+      },
+      "en": {
+        "need": "An existing complete audit directory",
+        "expect": "read_status=OK confirms the read. The original verdict sets the exit code.",
+        "output": "Read-only JSON on stdout, no new files",
+        "recovery": "Use the one-based report position. Pass the first review_sha256 to --expect. If it differs, retrieve the matching archive."
+      }
+    },
+    {
+      "id": "recheck",
+      "command": "./pixelaudit recheck --previous-run previous --batch records -o after",
+      "zh": {
+        "need": "旧候选 previous 与使用相同参考和策略的新批次 records",
+        "expect": "重算旧轮并比较变化。按本轮状态读取 0、1 或 2。",
+        "output": "after/index.html 和 after/changes.json",
+        "recovery": "读档用 inspect after --summary --previous after/previous.json。跨引擎时取原记录同版重算。"
+      },
+      "en": {
+        "need": "Prior candidate previous and new records using the same reference and policy",
+        "expect": "Recompute the prior run and compare changes. The current status sets exit 0, 1 or 2.",
+        "output": "after/index.html and after/changes.json",
+        "recovery": "Read with inspect after --summary --previous after/previous.json. Across engine versions recompute from the original records."
+      }
+    },
+    {
+      "id": "source",
+      "command": "./pixelaudit guide connect",
+      "zh": {
+        "need": "只有源码，先找 Python 与 C++17 送模前的 CPU 缓冲区",
+        "expect": "只看接线即可退出。获准后核对两端程序和摘要，再输入 RUN。",
+        "output": "提示写到终端。授权采集后查看新目录中的 report/index.html 和 capture-scope.json",
+        "recovery": "没有授权就输入 q 取消，不执行生产者。必要时在授权副本重新接线。"
+      },
+      "en": {
+        "need": "Source only, locate the Python and C++17 CPU buffers right before inference",
+        "expect": "Read the wiring instructions and exit. Only after authorization, verify both executables and hashes before typing RUN.",
+        "output": "Terminal guidance. Authorized capture writes report/index.html and capture-scope.json in the chosen directory",
+        "recovery": "Without authorization enter q to cancel. Rewire only in a permitted copy."
+      }
+    }
+  ],
+  "handoff": {
+    "zh": "请只读检查我指定的两端记录，用本机 PixelAudit 给出结论、证据位置、缺失项和下一步。新报告只写到我指定的空目录。未经许可不运行采集程序、不改工程、不上传数据。",
+    "en": "Use local PixelAudit to check the two records I specify. Report the verdict, evidence location, gaps and next step. Write new reports only to the empty directory I designate. Ask before running producers, editing the project or uploading data."
+  }
+}

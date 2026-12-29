@@ -1,0 +1,16 @@
+{
+  "name": "candidate",
+  "version": "1",
+  "kind": "captured",
+  "platform": "cpu",
+  "entry": "libpng",
+  "model_family": "example",
+  "libraries": [
+    "libpng=system"
+  ],
+  "settings": [
+    "channels=RGB",
+    "layout=NCHW",
+    "scale=1_255"
+  ]
+}

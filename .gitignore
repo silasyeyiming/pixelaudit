@@ -1,0 +1,13 @@
+/.local/
+/.venv/
+/target/
+/results/
+/dist/
+**/__pycache__/
+.pytest_cache/
+.DS_Store
+*.onnx
+*.pt
+*.engine
+*.egg-info/
+.ruff_cache/

@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "run_id": "A",
+  "suite_sha256": "497f13daf363aae79910b22d22cca3098034d6c6df6b26f97fe9ec3299d3e442",
+  "producer": {
+    "name": "vector-maker",
+    "version": "1",
+    "kind": "synthetic",
+    "platform": "offline",
+    "entry": "four-bands",
+    "model_family": "fixture-no-model",
+    "libraries": [
+      "python-stdlib"
+    ],
+    "settings": [
+      "center=true",
+      "pad=114",
+      "auto=false",
+      "rounding=nearest-even"
+    ]
+  },
+  "cases": [
+    {
+      "id": "bands-719",
+      "source_sha256": "16b22b760c4ddaf303692d1b8cccf1b9d8cba1a6fe18f3c794ba93cc56aa77ca",
+      "stages": {
+        "decoded": {
+          "file": "data/decoded.npy",
+          "sha256": "c1652af93b0d10008e1c70b05b00bf9b80c311039b04131e545fd8681d30fe3a",
+          "shape": [
+            719,
+            1280,
+            3
+          ],
+          "dtype": "|u1",
+          "layout": "HWC",
+          "channels": "BGR"
+        },
+        "resized": {
+          "file": "data/resized.npy",
+          "sha256": "93665aa4cad1dce40663f073f618b891611ea2d63d4b6b877d29ec7c0b37faec",
+          "shape": [
+            360,
+            640,
+            3
+          ],
+          "dtype": "|u1",
+          "layout": "HWC",
+          "channels": "BGR"
+        },
+        "letterbox": {
+          "file": "data/letterbox.npy",
+          "sha256": "6fc4eca18e2f4799f098b64d4b69d2f2ae65e9a25868fb00b558c91fdaf1d76e",
+          "shape": [
+            640,
+            640,
+            3
+          ],
+          "dtype": "|u1",
+          "layout": "HWC",
+          "channels": "BGR"
+        },
+        "model_input": {
+          "file": "data/model_input.npy",
+          "sha256": "5061f2b5ffd8da9fae2c95203caf3b7c11cb7f8c9ef56ecaab72eeaf651263eb",
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "dtype": "<f4",
+          "layout": "NCHW",
+          "channels": "RGB"
+        }
+      },
+      "geometry": {
+        "resized_wh": [
+          640,
+          360
+        ],
+        "pad_ltrb": [
+          0,
+          140,
+          0,
+          140
+        ],
+        "evidence": "synthetic"
+      }
+    }
+  ]
+}

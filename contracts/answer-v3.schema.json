@@ -1,0 +1,5567 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pixelaudit.answer/3",
+  "$defs": {
+    "sample": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
+    },
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "stage": {
+      "enum": [
+        "decoded",
+        "resized",
+        "letterbox",
+        "model_input"
+      ]
+    },
+    "wh": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8192
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "shape": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 8192
+      },
+      "minItems": 3,
+      "maxItems": 4
+    },
+    "xyc": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8191
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8191
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        }
+      ],
+      "items": false,
+      "minItems": 3
+    },
+    "dtype": {
+      "enum": [
+        "|u1",
+        "<f4"
+      ]
+    },
+    "layout": {
+      "enum": [
+        "NHWC",
+        "NCHW",
+        "HWC"
+      ]
+    },
+    "channels": {
+      "enum": [
+        "BGR",
+        "RGB"
+      ]
+    },
+    "elements": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 201326592
+    },
+    "evidenceCode": {
+      "enum": [
+        "SCHEMA",
+        "CASE_SET",
+        "SOURCE_MISMATCH",
+        "HASH",
+        "MISSING",
+        "GEOMETRY_INVALID",
+        "LIMIT",
+        "UNSAFE_PATH",
+        "BASELINE_CHANGED",
+        "ORIGINAL_INVALID",
+        "IO"
+      ]
+    },
+    "violationCode": {
+      "enum": [
+        "SHAPE",
+        "ABI",
+        "NONFINITE",
+        "RANGE",
+        "GEOMETRY",
+        "VALUE"
+      ]
+    },
+    "code": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/evidenceCode"
+        },
+        {
+          "$ref": "#/$defs/violationCode"
+        }
+      ]
+    },
+    "stageCounts": {
+      "type": "object",
+      "required": [
+        "decoded",
+        "resized",
+        "letterbox",
+        "model_input"
+      ],
+      "propertyNames": {
+        "$ref": "#/$defs/stage"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1000
+      }
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8000
+    },
+    "summary": {
+      "description": "Sample counts. confirmed_diff includes incomplete_with_diff. A batch error can block delivery even when every sample passes.",
+      "type": "object",
+      "required": [
+        "total",
+        "passed",
+        "incomplete",
+        "confirmed_diff",
+        "input_diff",
+        "incomplete_with_diff"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "incomplete": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "confirmed_diff": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "input_diff": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "incomplete_with_diff": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "additionalProperties": false
+    },
+    "attachments": {
+      "description": "Current attachment integrity, including declared files outside the suite. Does not establish the semantic validity of a declaration.",
+      "type": "object",
+      "required": [
+        "declared",
+        "verified",
+        "failed",
+        "unchecked",
+        "absent",
+        "reasons"
+      ],
+      "properties": {
+        "declared": {
+          "$ref": "#/$defs/count"
+        },
+        "verified": {
+          "$ref": "#/$defs/count"
+        },
+        "failed": {
+          "$ref": "#/$defs/count"
+        },
+        "unchecked": {
+          "$ref": "#/$defs/count"
+        },
+        "absent": {
+          "$ref": "#/$defs/count"
+        },
+        "reasons": {
+          "type": "object",
+          "propertyNames": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/evidenceCode"
+              },
+              {
+                "enum": [
+                  "NOT_DECLARED",
+                  "NO_RECORD",
+                  "NO_AUDIT"
+                ]
+              }
+            ]
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/count"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "originals": {
+      "description": "Only the optional suite-ID.png check. Live pair captures match supplied PNGs by content digest instead.",
+      "type": "object",
+      "required": [
+        "requested",
+        "verified",
+        "failed",
+        "extra"
+      ],
+      "properties": {
+        "requested": {
+          "type": "boolean"
+        },
+        "verified": {
+          "$ref": "#/$defs/count"
+        },
+        "failed": {
+          "$ref": "#/$defs/count"
+        },
+        "extra": {
+          "$ref": "#/$defs/count"
+        }
+      },
+      "additionalProperties": false
+    },
+    "checks": {
+      "type": "object",
+      "properties": {
+        "current": {
+          "enum": [
+            "LIVE_PAIR",
+            "RECORDS_READ"
+          ]
+        },
+        "history": {
+          "enum": [
+            "RECOMPUTED",
+            "REPORT_ONLY",
+            "NONE",
+            "UNVERIFIED"
+          ]
+        },
+        "archive": {
+          "enum": [
+            "VERIFIED",
+            "NOT_RUN"
+          ]
+        },
+        "build": {
+          "const": "NOT_VERIFIED"
+        },
+        "within_side_continuity": {
+          "const": "NOT_CHECKED"
+        },
+        "trials": {
+          "enum": [
+            "EXECUTED",
+            "NOT_RUN"
+          ]
+        },
+        "live_sources": {
+          "const": "PNG_BY_CONTENT"
+        },
+        "propagation": {
+          "const": "NOT_CHECKED"
+        },
+        "model_effect": {
+          "const": "NOT_CHECKED"
+        }
+      },
+      "required": [
+        "current",
+        "history",
+        "archive",
+        "build",
+        "within_side_continuity",
+        "trials",
+        "propagation",
+        "model_effect"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "current": {
+                "const": "LIVE_PAIR"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "live_sources"
+            ],
+            "properties": {
+              "history": {
+                "const": "NONE"
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "live_sources"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "numeric": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "enum": [
+            "REPORT",
+            "PREVIOUS_REPORT",
+            "ARRAYS"
+          ]
+        },
+        "relation": {
+          "enum": [
+            "EQUAL",
+            "WITHIN_TOLERANCE",
+            "OVER_TOLERANCE",
+            "UNAVAILABLE"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "SOURCE_MISMATCH",
+                "ORIGINAL_INVALID",
+                "SKIPPED",
+                "NONFINITE",
+                "EVIDENCE_GAP",
+                "SHAPE_MISMATCH",
+                "PHYSICAL_ABI_MISMATCH"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_abs": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mean_abs": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_at_xyc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/xyc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nonzero_elements": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/elements"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nonzero_source": {
+          "anyOf": [
+            {
+              "const": "SCAN"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nonzero_reason": {
+          "anyOf": [
+            {
+              "const": "NOT_RECORDED"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "over_tolerance_elements": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/elements"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "over_tolerance_pixels": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 67108864
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "first_over_xyc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/xyc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "first_over_reason": {
+          "anyOf": [
+            {
+              "const": "NOT_RECORDED"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "source",
+        "relation",
+        "reason",
+        "max_abs",
+        "mean_abs",
+        "max_at_xyc",
+        "nonzero_elements",
+        "nonzero_source",
+        "nonzero_reason",
+        "over_tolerance_elements",
+        "over_tolerance_pixels",
+        "first_over_xyc",
+        "first_over_reason"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "relation": {
+                "const": "UNAVAILABLE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "max_abs": {
+                "type": "null"
+              },
+              "mean_abs": {
+                "type": "null"
+              },
+              "max_at_xyc": {
+                "type": "null"
+              },
+              "nonzero_elements": {
+                "type": "null"
+              },
+              "nonzero_source": {
+                "type": "null"
+              },
+              "nonzero_reason": {
+                "type": "null"
+              },
+              "over_tolerance_elements": {
+                "type": "null"
+              },
+              "over_tolerance_pixels": {
+                "type": "null"
+              },
+              "first_over_xyc": {
+                "type": "null"
+              },
+              "first_over_reason": {
+                "type": "null"
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "reason": {
+                "type": "null"
+              },
+              "max_abs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "mean_abs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "over_tolerance_elements": {
+                "$ref": "#/$defs/elements"
+              },
+              "over_tolerance_pixels": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 67108864
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "relation": {
+                "const": "EQUAL"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "max_abs": {
+                "const": 0
+              },
+              "mean_abs": {
+                "const": 0
+              },
+              "max_at_xyc": {
+                "type": "null"
+              },
+              "nonzero_elements": {
+                "anyOf": [
+                  {
+                    "const": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "relation": {
+                "enum": [
+                  "WITHIN_TOLERANCE",
+                  "OVER_TOLERANCE"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "max_abs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "mean_abs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "nonzero_elements": {
+                "minimum": 1
+              },
+              "max_at_xyc": {
+                "$ref": "#/$defs/xyc"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "relation": {
+                "enum": [
+                  "WITHIN_TOLERANCE",
+                  "EQUAL"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "over_tolerance_elements": {
+                "const": 0
+              },
+              "over_tolerance_pixels": {
+                "const": 0
+              },
+              "first_over_xyc": {
+                "type": "null"
+              },
+              "first_over_reason": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "relation": {
+                "const": "OVER_TOLERANCE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "over_tolerance_elements": {
+                "minimum": 1
+              },
+              "over_tolerance_pixels": {
+                "minimum": 1
+              }
+            },
+            "oneOf": [
+              {
+                "properties": {
+                  "first_over_xyc": {
+                    "$ref": "#/$defs/xyc"
+                  },
+                  "first_over_reason": {
+                    "type": "null"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "first_over_xyc": {
+                    "type": "null"
+                  },
+                  "first_over_reason": {
+                    "const": "NOT_RECORDED"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "nonzero_elements": {
+                "type": "integer"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "nonzero_source": {
+                "type": "string"
+              },
+              "nonzero_reason": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "nonzero_source": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "relation": {
+                "enum": [
+                  "EQUAL",
+                  "WITHIN_TOLERANCE",
+                  "OVER_TOLERANCE"
+                ]
+              }
+            }
+          },
+          "then": {
+            "if": {
+              "properties": {
+                "nonzero_elements": {
+                  "type": "null"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "source": {
+                  "const": "PREVIOUS_REPORT"
+                },
+                "nonzero_reason": {
+                  "const": "NOT_RECORDED"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "relation": {
+                "const": "OVER_TOLERANCE"
+              }
+            }
+          },
+          "then": {
+            "if": {
+              "properties": {
+                "nonzero_elements": {
+                  "type": "null"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "first_over_xyc": {
+                  "type": "null"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "first_over_xyc": {
+                  "$ref": "#/$defs/xyc"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "rules": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "COMPLIANT",
+            "CONFLICT",
+            "UNKNOWN",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "dtype": {
+          "enum": [
+            "COMPLIANT",
+            "CONFLICT",
+            "UNKNOWN",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "layout": {
+          "enum": [
+            "COMPLIANT",
+            "CONFLICT",
+            "UNKNOWN",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "channels": {
+          "enum": [
+            "COMPLIANT",
+            "CONFLICT",
+            "UNKNOWN",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "shape": {
+          "enum": [
+            "COMPLIANT",
+            "CONFLICT",
+            "UNKNOWN",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "range": {
+          "enum": [
+            "COMPLIANT",
+            "CONFLICT",
+            "UNKNOWN",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "geometry": {
+          "enum": [
+            "COMPLIANT",
+            "CONFLICT",
+            "UNKNOWN",
+            "NOT_APPLICABLE"
+          ]
+        },
+        "declared": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "dtype": {
+                  "$ref": "#/$defs/dtype"
+                },
+                "layout": {
+                  "$ref": "#/$defs/layout"
+                },
+                "channels": {
+                  "$ref": "#/$defs/channels"
+                },
+                "shape": {
+                  "$ref": "#/$defs/shape"
+                }
+              },
+              "required": [
+                "dtype",
+                "layout",
+                "channels",
+                "shape"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "NOT_CHECKED",
+                "EVIDENCE_GAP",
+                "REPORT_ONLY",
+                "GEOMETRY_MISSING"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "dtype",
+        "layout",
+        "channels",
+        "shape",
+        "range",
+        "geometry",
+        "declared",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "stageFact": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "PASS",
+            "DIFF",
+            "SKIP",
+            "INCOMPLETE"
+          ]
+        },
+        "codes": {
+          "$ref": "#/$defs/codes"
+        },
+        "ref_codes": {
+          "$ref": "#/$defs/codes"
+        },
+        "cand_codes": {
+          "$ref": "#/$defs/codes"
+        },
+        "coverage": {
+          "enum": [
+            "OPTIONAL_SKIPPED",
+            "OPTIONAL_MISSING",
+            "OPTIONAL_CHECKED",
+            "REQUIRED_CHECKED",
+            "REQUIRED_MISSING",
+            "OUT_OF_SCOPE"
+          ]
+        },
+        "numeric": {
+          "$ref": "#/$defs/numeric"
+        },
+        "semantics": {
+          "enum": [
+            "COMPARABLE",
+            "NOT_COMPARABLE",
+            "UNKNOWN"
+          ]
+        },
+        "rules": {
+          "type": "object",
+          "properties": {
+            "expected": {
+              "type": "object",
+              "properties": {
+                "dtype": {
+                  "$ref": "#/$defs/dtype"
+                },
+                "layout": {
+                  "$ref": "#/$defs/layout"
+                },
+                "channels": {
+                  "$ref": "#/$defs/channels"
+                },
+                "wh": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/wh"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "wh_source": {
+                  "enum": [
+                    "POLICY",
+                    "SUITE",
+                    "NOT_APPLICABLE"
+                  ]
+                },
+                "value_range": {
+                  "anyOf": [
+                    {
+                      "const": [
+                        0,
+                        1
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "dtype",
+                "layout",
+                "channels",
+                "wh",
+                "wh_source",
+                "value_range"
+              ],
+              "additionalProperties": false
+            },
+            "ref": {
+              "$ref": "#/$defs/rules"
+            },
+            "cand": {
+              "$ref": "#/$defs/rules"
+            }
+          },
+          "required": [
+            "expected",
+            "ref",
+            "cand"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "status",
+        "codes",
+        "ref_codes",
+        "cand_codes",
+        "coverage",
+        "numeric",
+        "semantics",
+        "rules"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "PASS",
+                  "SKIP"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "codes": {
+                "const": []
+              },
+              "ref_codes": {
+                "const": []
+              },
+              "cand_codes": {
+                "const": []
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "codes": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "SKIP"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "numeric": {
+                "properties": {
+                  "relation": {
+                    "const": "UNAVAILABLE"
+                  }
+                }
+              },
+              "coverage": {
+                "enum": [
+                  "OPTIONAL_SKIPPED",
+                  "OUT_OF_SCOPE"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "PASS"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "numeric": {
+                "properties": {
+                  "relation": {
+                    "enum": [
+                      "EQUAL",
+                      "WITHIN_TOLERANCE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "codes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/code"
+      },
+      "minItems": 0,
+      "maxItems": 17,
+      "uniqueItems": true
+    },
+    "geometry": {
+      "type": "object",
+      "properties": {
+        "origin": {
+          "enum": [
+            "SIDE_REPORTED",
+            "DERIVED"
+          ]
+        },
+        "evidence": {
+          "enum": [
+            "synthetic",
+            "observed",
+            "derived"
+          ]
+        },
+        "resized_wh": {
+          "$ref": "#/$defs/wh"
+        },
+        "pad_ltrb": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 8192
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "valid_xyxy_exclusive": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8192
+              },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "origin",
+        "evidence",
+        "resized_wh",
+        "pad_ltrb",
+        "valid_xyxy_exclusive"
+      ],
+      "additionalProperties": false
+    },
+    "region": {
+      "type": "object",
+      "properties": {
+        "area_pixels": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 67108864
+        },
+        "different_pixels": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 67108864
+        },
+        "different_elements": {
+          "$ref": "#/$defs/elements"
+        },
+        "max_abs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "first_at_xyc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/xyc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_at_xyc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/xyc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "area_pixels",
+        "different_pixels",
+        "different_elements",
+        "max_abs",
+        "first_at_xyc",
+        "max_at_xyc"
+      ],
+      "additionalProperties": false
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "PASS",
+            "DIFF",
+            "INCOMPLETE"
+          ]
+        },
+        "first_diff": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "first_numeric": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "first_contract": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/stage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "final_input": {
+          "enum": [
+            "PASS",
+            "DIFF",
+            "INCOMPLETE"
+          ]
+        },
+        "stages": {
+          "type": "object",
+          "properties": {
+            "decoded": {
+              "$ref": "#/$defs/stageFact"
+            },
+            "resized": {
+              "$ref": "#/$defs/stageFact"
+            },
+            "letterbox": {
+              "$ref": "#/$defs/stageFact"
+            },
+            "model_input": {
+              "$ref": "#/$defs/stageFact"
+            }
+          },
+          "required": [
+            "decoded",
+            "resized",
+            "letterbox",
+            "model_input"
+          ],
+          "additionalProperties": false
+        },
+        "geometry": {
+          "type": "object",
+          "properties": {
+            "relation": {
+              "enum": [
+                "NOT_APPLICABLE",
+                "UNKNOWN",
+                "CONFLICT",
+                "AGREE"
+              ]
+            },
+            "ref": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/geometry"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cand": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/geometry"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "relation",
+            "ref",
+            "cand"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "status",
+        "first_diff",
+        "first_numeric",
+        "first_contract",
+        "final_input",
+        "stages",
+        "geometry"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "final_input": {
+                "const": "PASS"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "stages": {
+                "properties": {
+                  "model_input": {
+                    "properties": {
+                      "status": {
+                        "const": "PASS"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "final_input": {
+                "const": "DIFF"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "stages": {
+                "properties": {
+                  "model_input": {
+                    "properties": {
+                      "status": {
+                        "const": "DIFF"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "final_input": {
+                "const": "INCOMPLETE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "stages": {
+                "properties": {
+                  "model_input": {
+                    "properties": {
+                      "status": {
+                        "const": "INCOMPLETE"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "padding": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "UNCHANGED",
+            "NOT_APPLICABLE",
+            "UNAVAILABLE",
+            "FILL_ONLY",
+            "BORDER_DIFF",
+            "CONTENT_DIFF"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "MISSING",
+                "SKIP",
+                "ORIGINAL_INVALID",
+                "SOURCE_MISMATCH",
+                "GEOMETRY_INVALID",
+                "GEOMETRY_MISMATCH",
+                "GEOMETRY_MISSING",
+                "INCOMPATIBLE"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "regions": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "content": {
+                  "$ref": "#/$defs/region"
+                },
+                "left": {
+                  "$ref": "#/$defs/region"
+                },
+                "right": {
+                  "$ref": "#/$defs/region"
+                },
+                "top": {
+                  "$ref": "#/$defs/region"
+                },
+                "bottom": {
+                  "$ref": "#/$defs/region"
+                }
+              },
+              "required": [
+                "content",
+                "left",
+                "right",
+                "top",
+                "bottom"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "issue": {
+      "type": "object",
+      "properties": {
+        "stage": {
+          "$ref": "#/$defs/stage"
+        },
+        "side": {
+          "enum": [
+            "ref",
+            "cand",
+            "pair"
+          ]
+        },
+        "code": {
+          "$ref": "#/$defs/violationCode"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "enum": [
+                "dtype",
+                "layout",
+                "channels"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "change": {
+          "enum": [
+            "OBSERVED",
+            "NO_LONGER_OBSERVED",
+            "NEW",
+            "PERSISTENT",
+            "UNVERIFIED"
+          ]
+        },
+        "observed_current": {
+          "type": "boolean"
+        },
+        "observed_previous": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "stage",
+        "side",
+        "code",
+        "field",
+        "change",
+        "observed_current",
+        "observed_previous"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "change": {
+                "const": "OBSERVED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "observed_current": {
+                "const": true
+              },
+              "observed_previous": {
+                "const": null
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "change": {
+                "const": "PERSISTENT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "observed_current": {
+                "const": true
+              },
+              "observed_previous": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "change": {
+                "const": "NEW"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "observed_current": {
+                "const": true
+              },
+              "observed_previous": {
+                "const": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "change": {
+                "const": "NO_LONGER_OBSERVED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "observed_current": {
+                "const": false
+              },
+              "observed_previous": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "field": {
+                "type": "string"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "code": {
+                "const": "ABI"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "change": {
+                "const": "UNVERIFIED"
+              }
+            }
+          },
+          "then": {
+            "oneOf": [
+              {
+                "properties": {
+                  "observed_previous": {
+                    "const": true
+                  },
+                  "observed_current": {
+                    "const": false
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "observed_previous": {
+                    "const": false
+                  },
+                  "observed_current": {
+                    "const": true
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "row": {
+      "type": "object",
+      "properties": {
+        "sample": {
+          "$ref": "#/$defs/sample"
+        },
+        "current": {
+          "$ref": "#/$defs/state"
+        },
+        "previous": {
+          "$ref": "#/$defs/state"
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "stage": {
+                "$ref": "#/$defs/stage"
+              },
+              "side": {
+                "enum": [
+                  "ref",
+                  "cand",
+                  "pair"
+                ]
+              },
+              "reason": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/evidenceCode"
+                  },
+                  {
+                    "enum": [
+                      "NOT_DECLARED",
+                      "NO_RECORD",
+                      "GEOMETRY_MISSING"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "stage",
+              "side",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "change": {
+          "enum": [
+            "resolved",
+            "new",
+            "persistent",
+            "unchanged",
+            "unverified"
+          ]
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "sample",
+        "current",
+        "gaps",
+        "issues"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "current": {
+              "properties": {
+                "stages": {
+                  "properties": {
+                    "decoded": {
+                      "properties": {
+                        "numeric": {
+                          "properties": {
+                            "source": {
+                              "const": "REPORT"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "resized": {
+                      "properties": {
+                        "numeric": {
+                          "properties": {
+                            "source": {
+                              "const": "REPORT"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "letterbox": {
+                      "properties": {
+                        "numeric": {
+                          "properties": {
+                            "source": {
+                              "const": "REPORT"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "model_input": {
+                      "properties": {
+                        "numeric": {
+                          "properties": {
+                            "source": {
+                              "const": "REPORT"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "previous": {
+              "properties": {
+                "stages": {
+                  "properties": {
+                    "decoded": {
+                      "properties": {
+                        "numeric": {
+                          "properties": {
+                            "source": {
+                              "const": "PREVIOUS_REPORT"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "resized": {
+                      "properties": {
+                        "numeric": {
+                          "properties": {
+                            "source": {
+                              "const": "PREVIOUS_REPORT"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "letterbox": {
+                      "properties": {
+                        "numeric": {
+                          "properties": {
+                            "source": {
+                              "const": "PREVIOUS_REPORT"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "model_input": {
+                      "properties": {
+                        "numeric": {
+                          "properties": {
+                            "source": {
+                              "const": "PREVIOUS_REPORT"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "focus": {
+      "type": "object",
+      "properties": {
+        "selection": {
+          "enum": [
+            "page",
+            "all",
+            "sample"
+          ]
+        },
+        "total": {
+          "$ref": "#/$defs/sample"
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "returned": {
+          "$ref": "#/$defs/sample"
+        },
+        "remaining": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "next_after": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/sample"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/row"
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        },
+        "next_argv": {
+          "oneOf": [
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "const": "pixelaudit"
+                },
+                {
+                  "const": "inspect"
+                },
+                {
+                  "enum": [
+                    ".",
+                    "report"
+                  ]
+                },
+                {
+                  "const": "--answer=3"
+                },
+                {
+                  "const": "--after"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^([1-9][0-9]{0,2}|1000)$(?![\\s\\S])"
+                },
+                {
+                  "const": "--expect"
+                },
+                {
+                  "$ref": "#/$defs/hash"
+                }
+              ],
+              "items": false,
+              "minItems": 8
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "const": "pixelaudit"
+                },
+                {
+                  "const": "inspect"
+                },
+                {
+                  "enum": [
+                    ".",
+                    "report"
+                  ]
+                },
+                {
+                  "const": "--answer=3"
+                },
+                {
+                  "const": "--after"
+                },
+                {
+                  "type": "string",
+                  "pattern": "^([1-9][0-9]{0,2}|1000)$(?![\\s\\S])"
+                },
+                {
+                  "const": "--expect"
+                },
+                {
+                  "$ref": "#/$defs/hash"
+                },
+                {
+                  "const": "--previous"
+                },
+                {
+                  "const": "previous.json"
+                }
+              ],
+              "items": false,
+              "minItems": 10
+            }
+          ]
+        },
+        "restart_with_previous": {
+          "const": true
+        }
+      },
+      "required": [
+        "selection",
+        "total",
+        "before",
+        "returned",
+        "remaining",
+        "next_after",
+        "items"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "selection": {
+                "const": "page"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "returned": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "items": {
+                "maxItems": 8
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "remaining": {
+                "const": 0
+              },
+              "before": {
+                "const": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "selection": {
+                "const": "sample"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "total": {
+                "const": 1
+              },
+              "returned": {
+                "const": 1
+              },
+              "items": {
+                "maxItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "remaining": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "next_after": {
+                "type": "null"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "next_argv"
+                  ]
+                },
+                {
+                  "required": [
+                    "restart_with_previous"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "oneOf": [
+              {
+                "required": [
+                  "restart_with_previous"
+                ],
+                "properties": {
+                  "next_after": {
+                    "type": "null"
+                  }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "next_argv"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "required": [
+                  "next_argv"
+                ],
+                "properties": {
+                  "next_after": {
+                    "$ref": "#/$defs/sample"
+                  }
+                },
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "restart_with_previous"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "channelOrder": {
+      "enum": [
+        [
+          0,
+          1,
+          2
+        ],
+        [
+          0,
+          2,
+          1
+        ],
+        [
+          1,
+          0,
+          2
+        ],
+        [
+          1,
+          2,
+          0
+        ],
+        [
+          2,
+          0,
+          1
+        ],
+        [
+          2,
+          1,
+          0
+        ]
+      ]
+    },
+    "channelCoordinate": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8191
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8191
+        },
+        {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        }
+      ],
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "channelRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "order": {
+          "$ref": "#/$defs/channelOrder"
+        },
+        "mean_abs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_abs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_at_xyc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/channelCoordinate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nonzero_elements": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "first_nonzero_xyc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/channelCoordinate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "over_tolerance_elements": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "over_tolerance_pixels": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "first_over_xyc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/channelCoordinate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "order",
+        "mean_abs",
+        "max_abs",
+        "max_at_xyc",
+        "nonzero_elements",
+        "first_nonzero_xyc",
+        "over_tolerance_elements",
+        "over_tolerance_pixels",
+        "first_over_xyc"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "nonzero_elements": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mean_abs": {
+                "const": 0
+              },
+              "max_abs": {
+                "const": 0
+              },
+              "max_at_xyc": {
+                "type": "null"
+              },
+              "first_nonzero_xyc": {
+                "type": "null"
+              },
+              "over_tolerance_elements": {
+                "const": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "mean_abs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "max_abs": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "max_at_xyc": {
+                "$ref": "#/$defs/channelCoordinate"
+              },
+              "first_nonzero_xyc": {
+                "$ref": "#/$defs/channelCoordinate"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "over_tolerance_elements": {
+                "const": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "over_tolerance_pixels": {
+                "const": 0
+              },
+              "first_over_xyc": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "over_tolerance_pixels": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "first_over_xyc": {
+                "$ref": "#/$defs/channelCoordinate"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "channelOrders": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/channelRow",
+          "properties": {
+            "order": {
+              "const": [
+                0,
+                1,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/channelRow",
+          "properties": {
+            "order": {
+              "const": [
+                0,
+                2,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/channelRow",
+          "properties": {
+            "order": {
+              "const": [
+                1,
+                0,
+                2
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/channelRow",
+          "properties": {
+            "order": {
+              "const": [
+                1,
+                2,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/channelRow",
+          "properties": {
+            "order": {
+              "const": [
+                2,
+                0,
+                1
+              ]
+            }
+          }
+        },
+        {
+          "$ref": "#/$defs/channelRow",
+          "properties": {
+            "order": {
+              "const": [
+                2,
+                1,
+                0
+              ]
+            }
+          }
+        }
+      ],
+      "minItems": 6,
+      "maxItems": 6
+    },
+    "channelRegion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bbox_xyxy": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8191
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8191
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8192
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8192
+            }
+          ],
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "different_pixels": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "different_elements": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_abs": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_at_xyc": {
+          "$ref": "#/$defs/channelCoordinate"
+        }
+      },
+      "required": [
+        "bbox_xyxy",
+        "different_pixels",
+        "different_elements",
+        "max_abs",
+        "max_at_xyc"
+      ]
+    },
+    "channelSpatial": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "p999_abs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "row_mae": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8192,
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "column_mae": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8192,
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "region_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "regions": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/channelRegion"
+          }
+        }
+      },
+      "required": [
+        "p999_abs",
+        "row_mae",
+        "column_mae",
+        "region_count",
+        "regions"
+      ],
+      "if": {
+        "properties": {
+          "region_count": {
+            "const": 0
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "regions": {
+            "const": []
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "regions": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "channelSignal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_std": {
+          "type": "number",
+          "minimum": 0
+        },
+        "min_pair_mae": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "min_std",
+        "min_pair_mae"
+      ]
+    },
+    "channelInformation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scale": {
+          "type": "number",
+          "minimum": 1
+        },
+        "pixels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 67108864
+        },
+        "ref": {
+          "$ref": "#/$defs/channelSignal"
+        },
+        "cand": {
+          "$ref": "#/$defs/channelSignal"
+        },
+        "atol": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rtol": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "scale",
+        "pixels",
+        "ref",
+        "cand",
+        "atol",
+        "rtol"
+      ]
+    },
+    "channelTrial": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "enum": [
+            "UNAVAILABLE",
+            "ABSTAIN"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "NONFINITE",
+            "SHAPE_MISMATCH",
+            "LAYOUT_MISMATCH",
+            "DTYPE_MISMATCH",
+            "TOO_FEW_PIXELS",
+            "LOW_TEXTURE",
+            "SIMILAR_CHANNELS",
+            "TIED",
+            "SMALL_GAP",
+            "NO_ORIGINAL_EXCEEDANCE",
+            "IDENTITY_BEST",
+            "LARGE_RESIDUAL",
+            "WEAK_IMPROVEMENT",
+            "NON_IDENTIFIABLE"
+          ]
+        },
+        "diagnostic_only": {
+          "const": true
+        },
+        "orders": {
+          "type": "array"
+        },
+        "best_order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/channelOrder"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runner_up_gap_mae": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "candidate_order": {
+          "type": "null"
+        },
+        "residual_spatial": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/channelSpatial"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "information": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/channelInformation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "next_step": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "status",
+        "reason",
+        "diagnostic_only",
+        "orders",
+        "best_order",
+        "runner_up_gap_mae",
+        "candidate_order",
+        "residual_spatial",
+        "information",
+        "next_step"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "UNAVAILABLE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "enum": [
+                  "NONFINITE",
+                  "SHAPE_MISMATCH",
+                  "LAYOUT_MISMATCH",
+                  "DTYPE_MISMATCH"
+                ]
+              },
+              "orders": {
+                "const": []
+              },
+              "best_order": {
+                "type": "null"
+              },
+              "runner_up_gap_mae": {
+                "type": "null"
+              },
+              "candidate_order": {
+                "type": "null"
+              },
+              "information": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "orders": {
+                "$ref": "#/$defs/channelOrders"
+              },
+              "information": {
+                "$ref": "#/$defs/channelInformation"
+              },
+              "runner_up_gap_mae": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "best_order": {
+                "type": "null"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "residual_spatial": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "residual_spatial": {
+                "$ref": "#/$defs/channelSpatial"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ABSTAIN"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "enum": [
+                  "TOO_FEW_PIXELS",
+                  "LOW_TEXTURE",
+                  "SIMILAR_CHANNELS",
+                  "TIED",
+                  "SMALL_GAP",
+                  "NO_ORIGINAL_EXCEEDANCE",
+                  "IDENTITY_BEST",
+                  "LARGE_RESIDUAL",
+                  "WEAK_IMPROVEMENT",
+                  "NON_IDENTIFIABLE"
+                ]
+              },
+              "candidate_order": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "TIED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "best_order": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "NON_IDENTIFIABLE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "best_order": {
+                "$ref": "#/$defs/channelOrder"
+              },
+              "runner_up_gap_mae": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "format",
+        "redacted",
+        "command",
+        "operation_status",
+        "status",
+        "exit_code",
+        "decision",
+        "checks",
+        "error",
+        "next_step"
+      ],
+      "properties": {
+        "format": {
+          "const": "pixelaudit.answer/3"
+        },
+        "redacted": {
+          "const": true
+        },
+        "command": {
+          "enum": [
+            "compare",
+            "recheck",
+            "pair",
+            "inspect",
+            "ci",
+            "diff",
+            "preflight",
+            "unknown"
+          ]
+        },
+        "operation_status": {
+          "const": "ERROR"
+        },
+        "status": {
+          "const": "ERROR"
+        },
+        "exit_code": {
+          "const": 2
+        },
+        "decision": {
+          "const": "HOLD"
+        },
+        "checks": {
+          "type": "object",
+          "required": [
+            "build",
+            "history"
+          ],
+          "properties": {
+            "build": {
+              "const": "NOT_VERIFIED"
+            },
+            "history": {
+              "const": "UNVERIFIED"
+            }
+          },
+          "additionalProperties": false
+        },
+        "error": {
+          "type": "object",
+          "required": [
+            "code",
+            "reason",
+            "object",
+            "can_continue"
+          ],
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            },
+            "reason": {
+              "type": "string",
+              "pattern": "^[A-Z][A-Z0-9_]*$"
+            },
+            "object": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            },
+            "can_continue": {
+              "const": false
+            },
+            "side": {
+              "enum": [
+                "ref",
+                "cand"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "next_step": {
+          "type": "string",
+          "minLength": 1
+        },
+        "read_status": {
+          "const": "ERROR"
+        }
+      },
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "command": {
+            "const": "inspect"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "read_status"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "read_status"
+          ]
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "format",
+        "redacted",
+        "command",
+        "operation_status",
+        "status",
+        "exit_code",
+        "decision",
+        "engine_version",
+        "scope",
+        "mode",
+        "checks",
+        "summary",
+        "revision",
+        "job_id_sha256",
+        "program_sha256",
+        "suite_sha256",
+        "policy_sha256",
+        "ref_sha256",
+        "report_sha256",
+        "build_sha256",
+        "previous_build_sha256",
+        "changes_sha256",
+        "next_step",
+        "scope_note"
+      ],
+      "properties": {
+        "format": {
+          "const": "pixelaudit.answer/3"
+        },
+        "redacted": {
+          "const": true
+        },
+        "command": {
+          "const": "ci"
+        },
+        "operation_status": {
+          "const": "OK"
+        },
+        "status": {
+          "enum": [
+            "PASS",
+            "DIFF",
+            "INCOMPLETE"
+          ]
+        },
+        "exit_code": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "decision": {
+          "enum": [
+            "PASS_IN_SCOPE",
+            "HOLD"
+          ]
+        },
+        "engine_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "const": "captured"
+        },
+        "mode": {
+          "enum": [
+            "input",
+            "full"
+          ]
+        },
+        "checks": {
+          "type": "object",
+          "required": [
+            "current",
+            "build",
+            "history",
+            "within_side_continuity",
+            "model_effect",
+            "propagation"
+          ],
+          "properties": {
+            "current": {
+              "const": "LIVE_CANDIDATE"
+            },
+            "build": {
+              "const": "LIVE_VERIFIED"
+            },
+            "history": {
+              "enum": [
+                "NONE",
+                "REPORT_ONLY"
+              ]
+            },
+            "within_side_continuity": {
+              "const": "NOT_CHECKED"
+            },
+            "model_effect": {
+              "const": "NOT_CHECKED"
+            },
+            "propagation": {
+              "const": "NOT_CHECKED"
+            }
+          },
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "object",
+          "required": [
+            "total",
+            "passed",
+            "incomplete",
+            "confirmed_diff",
+            "input_diff",
+            "incomplete_with_diff"
+          ],
+          "properties": {
+            "total": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "passed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "incomplete": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "confirmed_diff": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "input_diff": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "incomplete_with_diff": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          },
+          "additionalProperties": false
+        },
+        "revision": {
+          "type": "string",
+          "pattern": "^(?!0+$)[0-9a-f]{40}([0-9a-f]{24})?$(?![\\s\\S])"
+        },
+        "job_id_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "program_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "suite_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "policy_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "ref_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "report_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "build_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "previous_build_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "changes_sha256": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "const": null
+            }
+          ]
+        },
+        "next_step": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope_note": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "status": {
+              "const": "PASS"
+            },
+            "exit_code": {
+              "const": 0
+            },
+            "decision": {
+              "const": "PASS_IN_SCOPE"
+            }
+          }
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "DIFF"
+            },
+            "exit_code": {
+              "const": 1
+            },
+            "decision": {
+              "const": "HOLD"
+            }
+          }
+        },
+        {
+          "properties": {
+            "status": {
+              "const": "INCOMPLETE"
+            },
+            "exit_code": {
+              "const": 2
+            },
+            "decision": {
+              "const": "HOLD"
+            }
+          }
+        }
+      ],
+      "if": {
+        "properties": {
+          "previous_build_sha256": {
+            "const": null
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "changes_sha256": {
+            "const": null
+          },
+          "checks": {
+            "properties": {
+              "history": {
+                "const": "NONE"
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "changes_sha256": {
+            "$ref": "#/$defs/hash"
+          },
+          "checks": {
+            "properties": {
+              "history": {
+                "const": "REPORT_ONLY"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "pixelaudit.answer/3"
+        },
+        "redacted": {
+          "const": true
+        },
+        "command": {
+          "const": "diff"
+        },
+        "operation_status": {
+          "const": "OK"
+        },
+        "status": {
+          "enum": [
+            "PASS",
+            "DIFF"
+          ]
+        },
+        "exit_code": {
+          "enum": [
+            0,
+            1
+          ]
+        },
+        "engine_version": {
+          "const": "0.1.0"
+        },
+        "codes": {
+          "$ref": "#/$defs/codes"
+        },
+        "ref_codes": {
+          "$ref": "#/$defs/codes"
+        },
+        "cand_codes": {
+          "$ref": "#/$defs/codes"
+        },
+        "ref": {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "$ref": "#/$defs/hash"
+            },
+            "dtype": {
+              "$ref": "#/$defs/dtype"
+            },
+            "layout": {
+              "$ref": "#/$defs/layout"
+            },
+            "shape": {
+              "$ref": "#/$defs/shape"
+            }
+          },
+          "required": [
+            "sha256",
+            "dtype",
+            "layout",
+            "shape"
+          ],
+          "additionalProperties": false
+        },
+        "cand": {
+          "type": "object",
+          "properties": {
+            "sha256": {
+              "$ref": "#/$defs/hash"
+            },
+            "dtype": {
+              "$ref": "#/$defs/dtype"
+            },
+            "layout": {
+              "$ref": "#/$defs/layout"
+            },
+            "shape": {
+              "$ref": "#/$defs/shape"
+            }
+          },
+          "required": [
+            "sha256",
+            "dtype",
+            "layout",
+            "shape"
+          ],
+          "additionalProperties": false
+        },
+        "atol": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rtol": {
+          "type": "number",
+          "minimum": 0
+        },
+        "numeric": {
+          "$ref": "#/$defs/numeric"
+        },
+        "compatible_candidate_orders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/channelOrder"
+          },
+          "minItems": 0,
+          "maxItems": 5
+        },
+        "exact_channel_matches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/channelOrder"
+          },
+          "minItems": 0,
+          "maxItems": 5
+        },
+        "channel_trial": {
+          "$ref": "#/$defs/channelTrial"
+        },
+        "scope_note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 768
+        }
+      },
+      "required": [
+        "format",
+        "redacted",
+        "command",
+        "operation_status",
+        "status",
+        "exit_code",
+        "engine_version",
+        "codes",
+        "ref_codes",
+        "cand_codes",
+        "ref",
+        "cand",
+        "atol",
+        "rtol",
+        "numeric",
+        "compatible_candidate_orders",
+        "exact_channel_matches",
+        "channel_trial",
+        "scope_note"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "numeric": {
+              "properties": {
+                "source": {
+                  "const": "ARRAYS"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "PASS"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "const": 0
+              },
+              "codes": {
+                "maxItems": 0
+              },
+              "numeric": {
+                "properties": {
+                  "relation": {
+                    "enum": [
+                      "EQUAL",
+                      "WITHIN_TOLERANCE"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "exit_code": {
+                "const": 1
+              },
+              "codes": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "pixelaudit.answer/3"
+        },
+        "redacted": {
+          "const": true
+        },
+        "command": {
+          "const": "preflight"
+        },
+        "operation_status": {
+          "const": "OK"
+        },
+        "engine_version": {
+          "const": "0.1.0"
+        },
+        "profile": {
+          "enum": [
+            "capabilities",
+            "diff",
+            "compare",
+            "pair",
+            "capture"
+          ]
+        },
+        "status": {
+          "enum": [
+            "SUPPORTED",
+            "NEEDS_ATTENTION"
+          ]
+        },
+        "exit_code": {
+          "enum": [
+            0,
+            2
+          ]
+        },
+        "formal_verdict": {
+          "const": false
+        },
+        "programs_executed": {
+          "const": false
+        },
+        "detail": {
+          "type": "object"
+        },
+        "requirements": {
+          "type": "object",
+          "properties": {
+            "diff": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "compare": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "live": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            }
+          },
+          "required": [
+            "diff",
+            "compare",
+            "live"
+          ],
+          "additionalProperties": false
+        },
+        "fallback": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 768
+        },
+        "next_step": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 768
+        }
+      },
+      "required": [
+        "format",
+        "redacted",
+        "command",
+        "operation_status",
+        "engine_version",
+        "profile",
+        "status",
+        "exit_code",
+        "formal_verdict",
+        "programs_executed",
+        "detail",
+        "requirements",
+        "fallback",
+        "next_step"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "SUPPORTED"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "exit_code": {
+                "const": 0
+              },
+              "detail": {
+                "properties": {
+                  "ready": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "exit_code": {
+                "const": 2
+              },
+              "detail": {
+                "properties": {
+                  "ready": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "profile": {
+                "const": "capabilities"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "detail": {
+                "type": "object",
+                "properties": {
+                  "ready": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "ready"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "profile": {
+                "const": "diff"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "detail": {
+                "type": "object",
+                "properties": {
+                  "ready": {
+                    "type": "boolean"
+                  },
+                  "ref": {
+                    "type": "object",
+                    "properties": {
+                      "sha256": {
+                        "$ref": "#/$defs/hash"
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 268435456
+                      },
+                      "dtype": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[|<>=][?buifcOSUVmM][0-9]{0,3}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "layout": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/layout"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "shape": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/shape"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/layout"
+                        },
+                        "minItems": 0,
+                        "maxItems": 3
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "UNSUPPORTED_LAYOUT",
+                              "LAYOUT_CONFLICT",
+                              "LAYOUT_AMBIGUOUS",
+                              "UNSUPPORTED_FORMAT",
+                              "INPUT_LIMIT",
+                              "INVALID_NPY"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "sha256",
+                      "bytes",
+                      "dtype",
+                      "layout",
+                      "shape",
+                      "choices",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "cand": {
+                    "type": "object",
+                    "properties": {
+                      "sha256": {
+                        "$ref": "#/$defs/hash"
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 268435456
+                      },
+                      "dtype": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[|<>=][?buifcOSUVmM][0-9]{0,3}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "layout": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/layout"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "shape": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/shape"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "choices": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/$defs/layout"
+                        },
+                        "minItems": 0,
+                        "maxItems": 3
+                      },
+                      "reason": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "UNSUPPORTED_LAYOUT",
+                              "LAYOUT_CONFLICT",
+                              "LAYOUT_AMBIGUOUS",
+                              "UNSUPPORTED_FORMAT",
+                              "INPUT_LIMIT",
+                              "INVALID_NPY"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "sha256",
+                      "bytes",
+                      "dtype",
+                      "layout",
+                      "shape",
+                      "choices",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "ready",
+                  "ref",
+                  "cand"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "profile": {
+                "const": "compare"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "detail": {
+                "type": "object",
+                "properties": {
+                  "ready": {
+                    "type": "boolean"
+                  },
+                  "suite_sha256": {
+                    "$ref": "#/$defs/hash"
+                  },
+                  "policy_sha256": {
+                    "$ref": "#/$defs/hash"
+                  },
+                  "samples": {
+                    "$ref": "#/$defs/sample"
+                  },
+                  "mode": {
+                    "enum": [
+                      "input",
+                      "full"
+                    ]
+                  },
+                  "target_wh": {
+                    "$ref": "#/$defs/wh"
+                  },
+                  "capacity_requires_actual_sizes": {
+                    "type": "boolean"
+                  },
+                  "original_issues": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 281474976710656
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ref": {
+                    "type": "object",
+                    "properties": {
+                      "run_sha256": {
+                        "$ref": "#/$defs/hash"
+                      },
+                      "declared": {
+                        "$ref": "#/$defs/count"
+                      },
+                      "verified": {
+                        "$ref": "#/$defs/count"
+                      },
+                      "dtypes": {
+                        "type": "object",
+                        "properties": {
+                          "|u1": {
+                            "$ref": "#/$defs/count"
+                          },
+                          "<f4": {
+                            "$ref": "#/$defs/count"
+                          }
+                        },
+                        "required": [
+                          "|u1",
+                          "<f4"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "finding_count": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 64000
+                      },
+                      "findings": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "sample": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/sample"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "stage": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/stage"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "code": {
+                              "$ref": "#/$defs/code"
+                            },
+                            "declared_dtype": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/dtype"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "declared_sha256": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/hash"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "sample",
+                            "stage",
+                            "code",
+                            "declared_dtype",
+                            "declared_sha256"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 0,
+                        "maxItems": 8
+                      }
+                    },
+                    "required": [
+                      "run_sha256",
+                      "declared",
+                      "verified",
+                      "dtypes",
+                      "finding_count",
+                      "findings"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "cand": {
+                    "type": "object",
+                    "properties": {
+                      "run_sha256": {
+                        "$ref": "#/$defs/hash"
+                      },
+                      "declared": {
+                        "$ref": "#/$defs/count"
+                      },
+                      "verified": {
+                        "$ref": "#/$defs/count"
+                      },
+                      "dtypes": {
+                        "type": "object",
+                        "properties": {
+                          "|u1": {
+                            "$ref": "#/$defs/count"
+                          },
+                          "<f4": {
+                            "$ref": "#/$defs/count"
+                          }
+                        },
+                        "required": [
+                          "|u1",
+                          "<f4"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "finding_count": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 64000
+                      },
+                      "findings": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "sample": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/sample"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "stage": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/stage"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "code": {
+                              "$ref": "#/$defs/code"
+                            },
+                            "declared_dtype": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/dtype"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "declared_sha256": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/$defs/hash"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "sample",
+                            "stage",
+                            "code",
+                            "declared_dtype",
+                            "declared_sha256"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "minItems": 0,
+                        "maxItems": 8
+                      }
+                    },
+                    "required": [
+                      "run_sha256",
+                      "declared",
+                      "verified",
+                      "dtypes",
+                      "finding_count",
+                      "findings"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "ready",
+                  "suite_sha256",
+                  "policy_sha256",
+                  "samples",
+                  "mode",
+                  "target_wh",
+                  "capacity_requires_actual_sizes",
+                  "original_issues",
+                  "ref",
+                  "cand"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "profile": {
+                "const": "pair"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "detail": {
+                "type": "object",
+                "properties": {
+                  "ready": {
+                    "type": "boolean"
+                  },
+                  "mode": {
+                    "enum": [
+                      "input",
+                      "full"
+                    ]
+                  },
+                  "suite_sha256": {
+                    "$ref": "#/$defs/hash"
+                  },
+                  "capacity": {
+                    "type": "object",
+                    "properties": {
+                      "npy_header_bytes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1125899906842624
+                      },
+                      "input_file_bytes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1125899906842624
+                      },
+                      "input_per_side": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1125899906842624
+                      },
+                      "full_required_per_side": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1125899906842624
+                      },
+                      "full_with_canvas_sized_resize_per_side": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1125899906842624
+                      },
+                      "per_side_limit": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1125899906842624
+                      },
+                      "per_file_limit": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1125899906842624
+                      },
+                      "target_wh": {
+                        "$ref": "#/$defs/wh"
+                      },
+                      "cases": {
+                        "$ref": "#/$defs/sample"
+                      }
+                    },
+                    "required": [
+                      "npy_header_bytes",
+                      "input_file_bytes",
+                      "input_per_side",
+                      "full_required_per_side",
+                      "full_with_canvas_sized_resize_per_side",
+                      "per_side_limit",
+                      "per_file_limit",
+                      "target_wh",
+                      "cases"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "ref_program_sha256": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/hash"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "cand_program_sha256": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/hash"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "capture_scope": {
+                    "enum": [
+                      "input",
+                      null
+                    ]
+                  },
+                  "space": {
+                    "type": "object",
+                    "properties": {
+                      "required_npy_per_side": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "required_npy_both": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "required_files_per_side": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "required_files_both": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "full_with_canvas_sized_resize_npy_per_side": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "full_with_canvas_sized_resize_npy_both": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "largest_png_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "temporary_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "temporary_with_canvas_sized_resize_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "shared_peak_bytes": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "output_available_bytes": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "temporary_available_bytes": {
+                        "type": [
+                          "integer",
+                          "null"
+                        ],
+                        "minimum": 0
+                      },
+                      "shared_filesystem": {
+                        "type": [
+                          "boolean",
+                          "null"
+                        ]
+                      },
+                      "quota_bytes": {
+                        "type": "null"
+                      },
+                      "status": {
+                        "enum": [
+                          "ESTIMATE_FITS",
+                          "INSUFFICIENT",
+                          "UNKNOWN"
+                        ]
+                      },
+                      "full_with_canvas_sized_resize_status": {
+                        "enum": [
+                          "ESTIMATE_FITS",
+                          "INSUFFICIENT",
+                          "UNKNOWN"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "required_npy_per_side",
+                      "required_npy_both",
+                      "required_files_per_side",
+                      "required_files_both",
+                      "full_with_canvas_sized_resize_npy_per_side",
+                      "full_with_canvas_sized_resize_npy_both",
+                      "largest_png_bytes",
+                      "temporary_bytes",
+                      "temporary_with_canvas_sized_resize_bytes",
+                      "shared_peak_bytes",
+                      "output_available_bytes",
+                      "temporary_available_bytes",
+                      "shared_filesystem",
+                      "quota_bytes",
+                      "status",
+                      "full_with_canvas_sized_resize_status"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "ready",
+                  "mode",
+                  "suite_sha256",
+                  "capacity",
+                  "ref_program_sha256",
+                  "cand_program_sha256",
+                  "capture_scope",
+                  "space"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "profile": {
+                "const": "capture"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "detail": {
+                "type": "object",
+                "properties": {
+                  "ready": {
+                    "const": true
+                  },
+                  "samples": {
+                    "$ref": "#/$defs/sample"
+                  },
+                  "suite_sha256": {
+                    "$ref": "#/$defs/hash"
+                  },
+                  "program_sha256": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/hash"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "ready",
+                  "samples",
+                  "suite_sha256",
+                  "program_sha256"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "format": {
+          "const": "pixelaudit.answer/3"
+        },
+        "command": {
+          "enum": [
+            "compare",
+            "recheck",
+            "inspect",
+            "pair"
+          ]
+        },
+        "redacted": {
+          "const": true
+        },
+        "next_step": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 768
+        },
+        "scope": {
+          "enum": [
+            "captured",
+            "synthetic"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "full",
+            "input"
+          ]
+        },
+        "target_wh": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          }
+        },
+        "atol": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "rtol": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "skipped": {
+          "$ref": "#/$defs/stageCounts"
+        },
+        "comparable": {
+          "description": "Cases with measured metrics, independent of ABI validity.",
+          "$ref": "#/$defs/stageCounts"
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "const": "CASE_SET"
+          },
+          "maxItems": 1
+        },
+        "error_counts": {
+          "description": "Cases affected per code, counting any one case at most once per code.",
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/code"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/sample"
+          }
+        },
+        "report_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "review_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "evidence_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "status": {
+          "enum": [
+            "PASS",
+            "DIFF",
+            "INCOMPLETE"
+          ]
+        },
+        "exit_code": {
+          "enum": [
+            0,
+            1,
+            2
+          ]
+        },
+        "decision": {
+          "enum": [
+            "HOLD",
+            "SYNTHETIC_ONLY",
+            "PASS_IN_SCOPE"
+          ]
+        },
+        "engine_version": {
+          "const": "0.1.0"
+        },
+        "summary": {
+          "$ref": "#/$defs/summary"
+        },
+        "originals": {
+          "$ref": "#/$defs/originals"
+        },
+        "attachments": {
+          "$ref": "#/$defs/attachments"
+        },
+        "checks": {
+          "$ref": "#/$defs/checks"
+        },
+        "directory": {
+          "enum": [
+            ".",
+            "report"
+          ]
+        },
+        "scope_note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 768
+        },
+        "where": {
+          "type": "object",
+          "properties": {
+            "sample": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "supplement": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "gaps": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "spatial": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "rules": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "coordinates": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "tolerance": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            }
+          },
+          "required": [
+            "sample",
+            "supplement",
+            "gaps",
+            "spatial",
+            "rules",
+            "coordinates",
+            "tolerance"
+          ],
+          "additionalProperties": false
+        },
+        "focus": {
+          "$ref": "#/$defs/focus"
+        },
+        "read_status": {
+          "const": "OK"
+        },
+        "expectation": {
+          "enum": [
+            "MATCH",
+            "NOT_PROVIDED"
+          ]
+        },
+        "captures_rechecked": {
+          "const": false
+        },
+        "brief_status": {
+          "enum": [
+            "NOT_PROVIDED",
+            "MATCH",
+            "UNVERIFIED"
+          ]
+        },
+        "read_note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 768
+        },
+        "previous_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "changes_sha256": {
+          "$ref": "#/$defs/hash"
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "resolved": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "new": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "persistent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "unchanged": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "unverified": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            }
+          },
+          "required": [
+            "resolved",
+            "new",
+            "persistent",
+            "unchanged",
+            "unverified"
+          ],
+          "additionalProperties": false
+        },
+        "environment_change_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "baseline": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "PASS",
+                "DIFF"
+              ]
+            },
+            "summary": {
+              "$ref": "#/$defs/summary"
+            },
+            "skipped": {
+              "$ref": "#/$defs/stageCounts"
+            },
+            "comparable": {
+              "$ref": "#/$defs/stageCounts"
+            },
+            "originals": {
+              "$ref": "#/$defs/originals"
+            },
+            "attachments": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/attachments"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "where": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 768
+            },
+            "engine_version": {
+              "const": "0.1.0"
+            }
+          },
+          "required": [
+            "status",
+            "summary",
+            "skipped",
+            "comparable",
+            "originals",
+            "attachments",
+            "where",
+            "engine_version"
+          ],
+          "additionalProperties": false
+        },
+        "history_note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 768
+        },
+        "local_only": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 768
+        },
+        "operation_status": {
+          "const": "OK"
+        },
+        "padding_trials": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sample": {
+                "$ref": "#/$defs/sample"
+              },
+              "current": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/padding"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "previous": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/padding"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "sample",
+              "current",
+              "previous"
+            ],
+            "additionalProperties": false,
+            "not": {
+              "properties": {
+                "current": {
+                  "type": "null"
+                },
+                "previous": {
+                  "type": "null"
+                }
+              }
+            }
+          },
+          "minItems": 1,
+          "maxItems": 1000
+        }
+      },
+      "required": [
+        "format",
+        "command",
+        "redacted",
+        "next_step",
+        "scope",
+        "mode",
+        "target_wh",
+        "atol",
+        "rtol",
+        "skipped",
+        "comparable",
+        "errors",
+        "error_counts",
+        "report_sha256",
+        "review_sha256",
+        "evidence_sha256",
+        "status",
+        "exit_code",
+        "decision",
+        "engine_version",
+        "summary",
+        "originals",
+        "attachments",
+        "checks",
+        "directory",
+        "scope_note",
+        "where",
+        "focus",
+        "operation_status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "properties": {
+                "status": {
+                  "const": "PASS"
+                },
+                "exit_code": {
+                  "const": 0
+                },
+                "errors": {
+                  "maxItems": 0
+                },
+                "error_counts": {
+                  "maxProperties": 0
+                },
+                "summary": {
+                  "properties": {
+                    "passed": {
+                      "minimum": 1
+                    },
+                    "incomplete": {
+                      "const": 0
+                    },
+                    "confirmed_diff": {
+                      "const": 0
+                    },
+                    "input_diff": {
+                      "const": 0
+                    },
+                    "incomplete_with_diff": {
+                      "const": 0
+                    }
+                  }
+                }
+              },
+              "if": {
+                "properties": {
+                  "scope": {
+                    "const": "captured"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "decision": {
+                    "const": "PASS_IN_SCOPE"
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "decision": {
+                    "const": "SYNTHETIC_ONLY"
+                  }
+                }
+              }
+            },
+            {
+              "properties": {
+                "status": {
+                  "const": "DIFF"
+                },
+                "exit_code": {
+                  "const": 1
+                },
+                "decision": {
+                  "const": "HOLD"
+                },
+                "errors": {
+                  "maxItems": 0
+                },
+                "summary": {
+                  "properties": {
+                    "confirmed_diff": {
+                      "minimum": 1
+                    },
+                    "incomplete": {
+                      "const": 0
+                    },
+                    "incomplete_with_diff": {
+                      "const": 0
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "properties": {
+                "status": {
+                  "const": "INCOMPLETE"
+                },
+                "exit_code": {
+                  "const": 2
+                },
+                "decision": {
+                  "const": "HOLD"
+                }
+              },
+              "anyOf": [
+                {
+                  "properties": {
+                    "errors": {
+                      "minItems": 1
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "summary": {
+                      "properties": {
+                        "incomplete": {
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "inspect"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "read_status",
+              "expectation",
+              "captures_rechecked",
+              "brief_status",
+              "read_note"
+            ],
+            "properties": {
+              "checks": {
+                "properties": {
+                  "archive": {
+                    "const": "VERIFIED"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "read_status"
+                  ]
+                },
+                {
+                  "required": [
+                    "expectation"
+                  ]
+                },
+                {
+                  "required": [
+                    "captures_rechecked"
+                  ]
+                },
+                {
+                  "required": [
+                    "brief_status"
+                  ]
+                },
+                {
+                  "required": [
+                    "read_note"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "checks": {
+                "properties": {
+                  "archive": {
+                    "const": "NOT_RUN"
+                  }
+                }
+              },
+              "focus": {
+                "properties": {
+                  "selection": {
+                    "const": "page"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "pair"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "directory": {
+                "const": "report"
+              },
+              "checks": {
+                "properties": {
+                  "current": {
+                    "const": "LIVE_PAIR"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "directory": {
+                "const": "."
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "recheck"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "history": {
+                    "enum": [
+                      "RECOMPUTED",
+                      "REPORT_ONLY"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "compare"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "history": {
+                    "const": "NONE"
+                  },
+                  "current": {
+                    "const": "RECORDS_READ"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "history": {
+                    "const": "REPORT_ONLY"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "history_note"
+            ],
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "attachments": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "history_note"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "history": {
+                    "enum": [
+                      "RECOMPUTED",
+                      "REPORT_ONLY"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "previous_sha256",
+              "changes_sha256",
+              "changes",
+              "environment_change_count",
+              "baseline"
+            ],
+            "properties": {
+              "focus": {
+                "properties": {
+                  "items": {
+                    "items": {
+                      "if": {
+                        "required": [
+                          "current"
+                        ]
+                      },
+                      "then": {
+                        "required": [
+                          "change",
+                          "previous"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "previous_sha256"
+                  ]
+                },
+                {
+                  "required": [
+                    "changes_sha256"
+                  ]
+                },
+                {
+                  "required": [
+                    "changes"
+                  ]
+                },
+                {
+                  "required": [
+                    "environment_change_count"
+                  ]
+                },
+                {
+                  "required": [
+                    "baseline"
+                  ]
+                }
+              ]
+            },
+            "properties": {
+              "focus": {
+                "properties": {
+                  "items": {
+                    "items": {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "change"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "previous"
+                            ]
+                          }
+                        ]
+                      },
+                      "properties": {
+                        "issues": {
+                          "items": {
+                            "properties": {
+                              "change": {
+                                "const": "OBSERVED"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "focus": {
+                "properties": {
+                  "selection": {
+                    "const": "all"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "local_only"
+            ]
+          },
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "local_only"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "current": {
+                    "const": "LIVE_PAIR"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "scope": {
+                "const": "captured"
+              },
+              "originals": {
+                "properties": {
+                  "requested": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "history": {
+                    "enum": [
+                      "RECOMPUTED",
+                      "REPORT_ONLY"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "focus": {
+                "properties": {
+                  "items": {
+                    "items": {
+                      "properties": {
+                        "issues": {
+                          "items": {
+                            "properties": {
+                              "change": {
+                                "not": {
+                                  "const": "OBSERVED"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "next_argv": {
+                    "minItems": 10
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "focus": {
+                "properties": {
+                  "next_argv": {
+                    "maxItems": 8
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "history": {
+                    "enum": [
+                      "UNVERIFIED"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "focus": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "next_argv"
+                      ]
+                    }
+                  ]
+                },
+                "properties": {
+                  "before": {
+                    "const": 0
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "focus": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "restart_with_previous"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "history": {
+                    "enum": [
+                      "REPORT_ONLY"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "focus": {
+                "properties": {
+                  "items": {
+                    "items": {
+                      "properties": {
+                        "previous": {
+                          "properties": {
+                            "stages": {
+                              "properties": {
+                                "decoded": {
+                                  "properties": {
+                                    "numeric": {
+                                      "properties": {
+                                        "nonzero_elements": {
+                                          "type": "null"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "resized": {
+                                  "properties": {
+                                    "numeric": {
+                                      "properties": {
+                                        "nonzero_elements": {
+                                          "type": "null"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "letterbox": {
+                                  "properties": {
+                                    "numeric": {
+                                      "properties": {
+                                        "nonzero_elements": {
+                                          "type": "null"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "model_input": {
+                                  "properties": {
+                                    "numeric": {
+                                      "properties": {
+                                        "nonzero_elements": {
+                                          "type": "null"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "history": {
+                    "enum": [
+                      "RECOMPUTED"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "focus": {
+                "properties": {
+                  "items": {
+                    "items": {
+                      "properties": {
+                        "previous": {
+                          "properties": {
+                            "stages": {
+                              "properties": {
+                                "decoded": {
+                                  "properties": {
+                                    "numeric": {
+                                      "properties": {
+                                        "nonzero_reason": {
+                                          "type": "null"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "resized": {
+                                  "properties": {
+                                    "numeric": {
+                                      "properties": {
+                                        "nonzero_reason": {
+                                          "type": "null"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "letterbox": {
+                                  "properties": {
+                                    "numeric": {
+                                      "properties": {
+                                        "nonzero_reason": {
+                                          "type": "null"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "model_input": {
+                                  "properties": {
+                                    "numeric": {
+                                      "properties": {
+                                        "nonzero_reason": {
+                                          "type": "null"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "padding_trials": {
+                "items": {
+                  "properties": {
+                    "previous": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "checks": {
+                "properties": {
+                  "trials": {
+                    "const": "NOT_RUN"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "padding_trials": {
+                "items": {
+                  "properties": {
+                    "current": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

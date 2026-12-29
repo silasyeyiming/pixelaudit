@@ -1,0 +1,16 @@
+{
+  "name": "reference",
+  "version": "1",
+  "kind": "captured",
+  "platform": "cpu",
+  "entry": "pillow",
+  "model_family": "example",
+  "libraries": [
+    "pillow=system"
+  ],
+  "settings": [
+    "channels=RGB",
+    "layout=NCHW",
+    "scale=1_255"
+  ]
+}

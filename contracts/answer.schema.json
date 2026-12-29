@@ -1,0 +1,394 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pixelaudit.answer/1",
+  "description": "One compact JSON line. Require a matching process exit code. ERROR has no verdict or evidence. Resolve directory and inspect relative to the committed output root. Use inspect for the full, checked archive, including every omitted ordinal. Archive inspection does not reread input files.",
+  "type": "object",
+  "required": ["format", "command", "status", "exit_code", "redacted", "next_step"],
+  "properties": {
+    "format": {"const": "pixelaudit.answer/1"},
+    "command": {"enum": ["compare", "recheck", "pair", "unknown"]},
+    "redacted": {"const": true},
+    "next_step": {"type": "string", "minLength": 1}
+  },
+  "oneOf": [
+    {
+      "required": ["error"],
+      "properties": {
+        "status": {"const": "ERROR"},
+        "exit_code": {"const": 2},
+        "error": {
+          "type": "object",
+          "required": ["code", "reason"],
+          "properties": {
+            "code": {"$ref": "#/$defs/code"},
+            "reason": {
+              "enum": [
+                "INVALID_ARGUMENT", "LAYOUT_AMBIGUOUS", "LAYOUT_CONFLICT", "SAME_RUN_ID",
+                "BUILD_REQUIRED", "INPUT_READ", "OUTPUT_EXISTS", "OUTPUT_WRITE",
+                "BASELINE_CHANGED", "CAPTURE_FAILED", "CAPTURE_TIMEOUT"
+              ]
+            },
+            "side": {"enum": ["ref", "cand"]}
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "required": [
+        "decision", "engine_version", "scope", "mode", "target_wh", "atol", "rtol",
+        "summary", "skipped", "comparable", "errors", "error_counts", "originals",
+        "attachments", "checks", "scope_note", "limits", "exceptions", "directory",
+        "report_sha256", "review_sha256", "evidence_sha256", "where", "inspect"
+      ],
+      "properties": {
+        "engine_version": {"type": "string", "minLength": 1},
+        "scope": {"enum": ["captured", "synthetic"]},
+        "mode": {"enum": ["full", "input"]},
+        "target_wh": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "integer", "minimum": 1, "maximum": 8192}
+        },
+        "atol": {"type": "number", "minimum": 0, "maximum": 1},
+        "rtol": {"type": "number", "minimum": 0, "maximum": 1},
+        "summary": {
+          "description": "Sample counts. confirmed_diff includes incomplete_with_diff. A batch error can block delivery even when every sample passes.",
+          "type": "object",
+          "required": ["total", "passed", "incomplete", "confirmed_diff", "input_diff", "incomplete_with_diff"],
+          "properties": {
+            "total": {"$ref": "#/$defs/sample"},
+            "passed": {"$ref": "#/$defs/count"},
+            "incomplete": {"$ref": "#/$defs/count"},
+            "confirmed_diff": {"$ref": "#/$defs/count"},
+            "input_diff": {"$ref": "#/$defs/count"},
+            "incomplete_with_diff": {"$ref": "#/$defs/count"}
+          },
+          "additionalProperties": false
+        },
+        "skipped": {"$ref": "#/$defs/stageCounts"},
+        "comparable": {
+          "description": "Cases with measured metrics, independent of ABI validity.",
+          "$ref": "#/$defs/stageCounts"
+        },
+        "errors": {"type": "array", "items": {"const": "CASE_SET"}, "maxItems": 1},
+        "error_counts": {
+          "description": "Cases affected per code, counting any one case at most once per code.",
+          "type": "object",
+          "propertyNames": {"$ref": "#/$defs/code"},
+          "additionalProperties": {"$ref": "#/$defs/sample"}
+        },
+        "originals": {
+          "description": "Only the optional suite-ID.png check. Live pair captures match supplied PNGs by content digest instead.",
+          "type": "object",
+          "required": ["requested", "verified", "failed", "extra"],
+          "properties": {
+            "requested": {"type": "boolean"},
+            "verified": {"$ref": "#/$defs/count"},
+            "failed": {"$ref": "#/$defs/count"},
+            "extra": {"$ref": "#/$defs/count"}
+          },
+          "additionalProperties": false
+        },
+        "attachments": {
+          "description": "Current attachment integrity, including declared files outside the suite. Does not establish the semantic validity of a declaration.",
+          "type": "object",
+          "required": ["declared", "verified", "failed", "unchecked", "absent", "reasons"],
+          "properties": {
+            "declared": {"$ref": "#/$defs/count"},
+            "verified": {"$ref": "#/$defs/count"},
+            "failed": {"$ref": "#/$defs/count"},
+            "unchecked": {"$ref": "#/$defs/count"},
+            "absent": {"$ref": "#/$defs/count"},
+            "reasons": {
+              "type": "object",
+              "propertyNames": {
+                "anyOf": [
+                  {"$ref": "#/$defs/evidenceCode"},
+                  {"enum": ["NOT_DECLARED", "NO_RECORD", "NO_AUDIT"]}
+                ]
+              },
+              "additionalProperties": {"$ref": "#/$defs/count"}
+            }
+          },
+          "additionalProperties": false
+        },
+        "checks": {
+          "type": "object",
+          "required": ["current", "history", "archive", "build", "within_side_continuity", "trials"],
+          "properties": {
+            "current": {"enum": ["RECORDS_READ", "LIVE_PAIR"]},
+            "live_sources": {"const": "PNG_BY_CONTENT"},
+            "history": {"enum": ["NONE", "REPORT_ONLY", "RECOMPUTED"]},
+            "archive": {"const": "NOT_RUN"},
+            "build": {"const": "NOT_VERIFIED"},
+            "within_side_continuity": {"const": "NOT_CHECKED"},
+            "trials": {"enum": ["EXECUTED", "NOT_RUN"]}
+          },
+          "additionalProperties": false
+        },
+        "scope_note": {"type": "string", "minLength": 1},
+        "limits": {
+          "type": "object",
+          "required": ["exceptions", "per_change"],
+          "properties": {"exceptions": {"const": 8}, "per_change": {"const": 32}},
+          "additionalProperties": false
+        },
+        "exceptions": {
+          "description": "First current exceptions in report order. remaining is total minus returned. The inspect command returns all cases, including exceptions beyond the limit.",
+          "type": "object",
+          "required": ["total", "returned", "remaining", "items"],
+          "properties": {
+            "total": {"$ref": "#/$defs/count"},
+            "returned": {"type": "integer", "minimum": 0, "maximum": 8},
+            "remaining": {"$ref": "#/$defs/count"},
+            "items": {"type": "array", "maxItems": 8, "items": {"$ref": "#/$defs/exception"}}
+          },
+          "additionalProperties": false
+        },
+        "report_sha256": {"$ref": "#/$defs/hash"},
+        "review_sha256": {"$ref": "#/$defs/hash"},
+        "evidence_sha256": {"$ref": "#/$defs/hash"},
+        "where": {"type": "string", "minLength": 1},
+        "inspect": {
+          "type": "string",
+          "pattern": "^pixelaudit inspect (\\.|report) --all --agent --expect [0-9a-f]{64}( --previous previous\\.json)?$"
+        }
+      },
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "properties": {
+                "status": {"const": "PASS"},
+                "exit_code": {"const": 0},
+                "errors": {"maxItems": 0},
+                "error_counts": {"maxProperties": 0},
+                "summary": {
+                  "properties": {
+                    "passed": {"minimum": 1}, "incomplete": {"const": 0},
+                    "confirmed_diff": {"const": 0}, "input_diff": {"const": 0},
+                    "incomplete_with_diff": {"const": 0}
+                  }
+                },
+                "exceptions": {
+                  "properties": {
+                    "total": {"const": 0}, "returned": {"const": 0},
+                    "remaining": {"const": 0}, "items": {"maxItems": 0}
+                  }
+                }
+              },
+              "if": {"properties": {"scope": {"const": "captured"}}},
+              "then": {"properties": {"decision": {"const": "PASS_IN_SCOPE"}}},
+              "else": {"properties": {"decision": {"const": "SYNTHETIC_ONLY"}}}
+            },
+            {
+              "properties": {
+                "status": {"const": "DIFF"}, "exit_code": {"const": 1}, "decision": {"const": "HOLD"},
+                "errors": {"maxItems": 0},
+                "summary": {
+                  "properties": {
+                    "confirmed_diff": {"minimum": 1}, "incomplete": {"const": 0},
+                    "incomplete_with_diff": {"const": 0}
+                  }
+                },
+                "exceptions": {"properties": {"items": {"minItems": 1}}}
+              }
+            },
+            {
+              "properties": {
+                "status": {"const": "INCOMPLETE"}, "exit_code": {"const": 2}, "decision": {"const": "HOLD"}
+              },
+              "anyOf": [
+                {"properties": {"errors": {"minItems": 1}}},
+                {"properties": {"summary": {"properties": {"incomplete": {"minimum": 1}}}}}
+              ]
+            }
+          ]
+        },
+        {
+          "if": {"properties": {"command": {"const": "pair"}}},
+          "then": {
+            "properties": {
+              "directory": {"const": "report"},
+              "checks": {"required": ["live_sources"], "properties": {"current": {"const": "LIVE_PAIR"}}},
+              "originals": {"properties": {"requested": {"const": false}}},
+              "inspect": {"pattern": "^pixelaudit inspect report "}
+            }
+          },
+          "else": {
+            "properties": {
+              "command": {"enum": ["compare", "recheck"]},
+              "directory": {"const": "."},
+              "checks": {"not": {"required": ["live_sources"]}, "properties": {"current": {"const": "RECORDS_READ"}}},
+              "inspect": {"pattern": "^pixelaudit inspect \\. "}
+            }
+          }
+        },
+        {
+          "if": {"properties": {"command": {"const": "recheck"}}},
+          "then": {
+            "required": ["changes", "previous_sha256", "changes_sha256", "environment_change_count"],
+            "properties": {
+              "checks": {"properties": {"history": {"enum": ["REPORT_ONLY", "RECOMPUTED"]}}},
+              "inspect": {"pattern": " --previous previous\\.json$"},
+              "previous_sha256": {"$ref": "#/$defs/hash"},
+              "changes_sha256": {"$ref": "#/$defs/hash"},
+              "environment_change_count": {"$ref": "#/$defs/count"},
+              "changes": {
+                "type": "object",
+                "required": ["new", "persistent", "resolved", "unchanged", "unverified"],
+                "propertyNames": {"enum": ["new", "persistent", "resolved", "unchanged", "unverified"]},
+                "additionalProperties": {"$ref": "#/$defs/changePage"}
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "checks": {"properties": {"history": {"const": "NONE"}}},
+              "inspect": {"pattern": "[0-9a-f]{64}$"}
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "count": {"type": "integer", "minimum": 0},
+    "sample": {"type": "integer", "minimum": 1, "maximum": 1000},
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "evidenceCode": {
+      "enum": [
+        "SCHEMA", "CASE_SET", "SOURCE_MISMATCH", "HASH", "MISSING", "GEOMETRY_INVALID",
+        "LIMIT", "UNSAFE_PATH", "BASELINE_CHANGED", "ORIGINAL_INVALID", "IO"
+      ]
+    },
+    "violationCode": {"enum": ["SHAPE", "ABI", "NONFINITE", "RANGE", "GEOMETRY", "VALUE"]},
+    "code": {"oneOf": [{"$ref": "#/$defs/evidenceCode"}, {"$ref": "#/$defs/violationCode"}]},
+    "stage": {"enum": ["decoded", "resized", "letterbox", "model_input"]},
+    "stageCounts": {
+      "type": "object",
+      "required": ["decoded", "resized", "letterbox", "model_input"],
+      "propertyNames": {"$ref": "#/$defs/stage"},
+      "additionalProperties": {"$ref": "#/$defs/count"}
+    },
+    "changePage": {
+      "description": "One-based sample numbers, in report order, limited independently for each change. Never use report positions as run manifest positions.",
+      "type": "object",
+      "required": ["total", "returned", "remaining", "samples"],
+      "properties": {
+        "total": {"$ref": "#/$defs/count"},
+        "returned": {"type": "integer", "minimum": 0, "maximum": 32},
+        "remaining": {"$ref": "#/$defs/count"},
+        "samples": {
+          "type": "array", "uniqueItems": true, "maxItems": 32, "items": {"$ref": "#/$defs/sample"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "exception": {
+      "type": "object",
+      "required": ["sample", "status", "first_diff", "final_input", "issues"],
+      "properties": {
+        "sample": {"$ref": "#/$defs/sample"},
+        "status": {"enum": ["DIFF", "INCOMPLETE"]},
+        "first_diff": {
+          "description": "Earliest confirmed difference. Can coexist with missing evidence. Does not identify a cause.",
+          "oneOf": [{"type": "null"}, {"$ref": "#/$defs/stage"}]
+        },
+        "final_input": {"enum": ["PASS", "DIFF", "INCOMPLETE"]},
+        "issues": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"$ref": "#/$defs/stage"},
+          "additionalProperties": {"$ref": "#/$defs/issue"}
+        },
+        "fp16_trial": {"enum": ["EXACT", "WITHIN_TOLERANCE", "RESIDUAL", "UNAVAILABLE"]},
+        "padding_trial": {
+          "enum": ["NOT_APPLICABLE", "UNCHANGED", "FILL_ONLY", "BORDER_DIFF", "CONTENT_DIFF", "UNAVAILABLE"]
+        }
+      },
+      "if": {"properties": {"status": {"const": "DIFF"}}},
+      "then": {"properties": {"first_diff": {"$ref": "#/$defs/stage"}}},
+      "additionalProperties": false
+    },
+    "issue": {
+      "type": "object",
+      "required": ["numeric"],
+      "anyOf": [{"required": ["violations"]}, {"required": ["evidence"]}],
+      "properties": {
+        "evidence": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"enum": ["ref", "cand", "pair"]},
+          "additionalProperties": {
+            "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/evidenceCode"}
+          }
+        },
+        "violations": {
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"enum": ["ref", "cand", "pair"]},
+          "additionalProperties": {
+            "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/violationCode"}
+          }
+        },
+        "declared": {
+          "description": "Only sides whose declarations violate the ABI.",
+          "type": "object", "minProperties": 1,
+          "propertyNames": {"enum": ["ref", "cand"]},
+          "additionalProperties": {
+            "type": "object",
+            "required": ["dtype", "layout", "channels"],
+            "properties": {
+              "dtype": {"enum": ["|u1", "<f4"]},
+              "layout": {"enum": ["HWC", "NCHW", "NHWC"]},
+              "channels": {"enum": ["BGR", "RGB"]}
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": {"enum": ["|u1 HWC BGR", "<f4 NCHW RGB"]},
+        "numeric": {"enum": ["DIFF", "EQUAL", "WITHIN_TOLERANCE", "SKIP", "UNAVAILABLE"]}
+      },
+      "dependentRequired": {"declared": ["required"], "required": ["declared"]},
+      "if": {"properties": {"numeric": {"enum": ["DIFF", "EQUAL", "WITHIN_TOLERANCE"]}}},
+      "then": {
+        "required": ["different_elements", "different_pixels", "max_abs", "max_at_xyc"],
+        "allOf": [
+          {
+            "if": {"properties": {"numeric": {"const": "EQUAL"}}},
+            "then": {"properties": {"max_abs": {"const": 0}, "max_at_xyc": {"type": "null"}}},
+            "else": {"properties": {"max_abs": {"exclusiveMinimum": 0}, "max_at_xyc": {"type": "array"}}}
+          },
+          {
+            "if": {"properties": {"numeric": {"const": "DIFF"}}},
+            "then": {
+              "required": ["violations"],
+              "properties": {
+                "different_pixels": {"minimum": 1},
+                "different_elements": {"minimum": 1},
+                "violations": {
+                  "required": ["pair"],
+                  "properties": {"pair": {"contains": {"const": "VALUE"}}}
+                }
+              }
+            },
+            "else": {"properties": {"different_pixels": {"const": 0}, "different_elements": {"const": 0}}}
+          }
+        ],
+        "properties": {
+          "different_elements": {"$ref": "#/$defs/count"},
+          "different_pixels": {"$ref": "#/$defs/count"},
+          "max_abs": {"type": "number", "minimum": 0},
+          "max_at_xyc": {
+            "description": "Peak absolute difference, not necessarily a tolerance violation. Null for exact numerical equality.",
+            "type": ["array", "null"], "minItems": 3, "maxItems": 3,
+            "prefixItems": [
+              {"$ref": "#/$defs/count"}, {"$ref": "#/$defs/count"},
+              {"type": "integer", "minimum": 0, "maximum": 2}
+            ]
+          }
+        }
+      },
+      "unevaluatedProperties": false
+    }
+  }
+}
