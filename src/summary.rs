@@ -4,7 +4,7 @@ mod detail;
 mod groups;
 mod references;
 
-use crate::{answer2::Input, answer3, recovery, storage};
+use crate::{answer3, facts::Input, recovery, storage};
 use serde_json::{Value, json};
 use std::fmt::Write;
 
@@ -60,7 +60,7 @@ pub fn read_failure(reason: &str) -> Value {
 }
 
 fn header(input: &Input<'_>, pinned: bool) -> Value {
-    let mut out = input.header(&crate::answer2::Query {
+    let mut out = input.header(&crate::facts::Query {
         pinned,
         ..Default::default()
     });

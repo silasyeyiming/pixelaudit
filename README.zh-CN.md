@@ -20,6 +20,8 @@ Python 和 C++ 送入模型的数据一致吗？PixelAudit 在本地核对两端
 
 **使用源码时**，先在项目根目录用 Rust 1.88 或更高版本和本机链接器运行 `cargo build --release --locked`。首次构建可能需要联网获取锁定依赖。上表两份练习文件改用 `examples/start/ref.npy` 和 `examples/start/cand.npy`，其余命令不变。[下载与重建指南](docs/PREVIEW.md)
 
+新脚本使用 [`--json=2`](docs/JSON.md)。标准化 FP32 或 NHWC 输入请先[显式声明值域与布局](docs/POLICY.md)。
+
 ![中文版离线报告。两端缩放高度相差 1 像素，最终输入超差 640 像素，峰值在 x=320、y=499。](docs/images/row-zh.png)
 
 ## 如何读结论

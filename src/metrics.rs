@@ -34,10 +34,10 @@ struct Facts {
 }
 impl Facts {
     #[inline]
-    fn observe(&mut self, x: f64, range: bool) {
+    fn observe(&mut self, x: f64, range: Option<[f64; 2]>) {
         if !x.is_finite() {
             self.nonfinite = true;
-        } else if range && !(0.0..=1.0).contains(&x) {
+        } else if range.is_some_and(|[lo, hi]| x < lo || x > hi) {
             self.invalid_range = true;
         }
     }
@@ -52,31 +52,28 @@ impl Facts {
         v
     }
 }
-pub fn facts(a: &Array, stage: Option<Stage>) -> Vec<Code> {
+pub fn facts(a: &Array, range: Option<[f64; 2]>) -> Vec<Code> {
     if a.dtype != Dtype::F32 {
         return vec![];
     }
     let mut f = Facts::default();
     for &b in a.raw().as_chunks::<4>().0 {
-        f.observe(
-            f32::from_le_bytes(b) as f64,
-            stage == Some(Stage::ModelInput),
-        );
+        f.observe(f32::from_le_bytes(b) as f64, range);
     }
     f.codes()
 }
 /// Comparisons are deliberately serial. Physical memory order must never
 /// decide a tie or the order of floating point additions.
-pub fn measure(a: &Array, b: &Array, stage: Option<Stage>, atol: f64, rtol: f64) -> Scan {
+pub fn measure(a: &Array, b: &Array, range: Option<[f64; 2]>, atol: f64, rtol: f64) -> Scan {
     if a.dtype != b.dtype || a.shape != b.shape || a.layout != b.layout {
         return Scan {
-            ref_codes: facts(a, stage),
-            cand_codes: facts(b, stage),
+            ref_codes: facts(a, range),
+            cand_codes: facts(b, range),
             ..Default::default()
         };
     }
     let [w, h] = a.wh;
-    let range = stage == Some(Stage::ModelInput) && a.dtype == Dtype::F32;
+    let range = range.filter(|_| a.dtype == Dtype::F32);
     let (atol, rtol) = if a.dtype == Dtype::U8 {
         (0., 0.)
     } else {
@@ -94,7 +91,7 @@ pub fn measure(a: &Array, b: &Array, stage: Option<Stage>, atol: f64, rtol: f64)
     let mut sum = 0.;
     // A byte-for-byte match needs no reductions, but nonfinite and range checks still apply.
     if a.raw() == b.raw() {
-        let codes = facts(a, stage);
+        let codes = facts(a, range);
         return Scan {
             metrics: (!codes.contains(&Code::Nonfinite)).then_some(m),
             nonzero_elements: 0,
@@ -148,5 +145,5 @@ pub fn measure(a: &Array, b: &Array, stage: Option<Stage>, atol: f64, rtol: f64)
     }
 }
 pub fn compare(a: &Array, b: &Array, stage: Stage, p: &Policy) -> Scan {
-    measure(a, b, Some(stage), p.atol, p.rtol)
+    measure(a, b, p.range(stage), p.atol, p.rtol)
 }

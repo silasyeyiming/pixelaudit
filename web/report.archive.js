@@ -105,6 +105,9 @@
               m.source !== (prior ? "PREVIOUS_REPORT" : "REPORT") ||
               !Array.isArray(stage.codes) || !Array.isArray(stage.ref_codes) || !Array.isArray(stage.cand_codes))
             throw Error("missing rules");
+          if (key === "model_input" &&
+              differs(stage.rules.expected, inputRule(r), ["dtype", "layout", "channels", "value_range"]))
+            throw Error("inconsistent policy facts");
           const older = key === "model_input" ? from[round].model_input : from[round].stages?.[key];
           if (older && ["max_abs", "max_at_xyc", "nonzero_elements", "over_tolerance_elements",
               "over_tolerance_pixels", "first_over_xyc"].some(k => older[k] != null && !eq(older[k], m[k])))
@@ -209,9 +212,62 @@
     }
     if (seen.size !== r.cases.length) throw Error("missing sample");
   }
+  function checkPolicy(r) {
+    const rule = inputRule(r), bounds = rule?.value_range;
+    if (![1, 2].includes(r.policy.schema) ||
+        (r.policy.schema === 1 && r.policy.model_input !== undefined) ||
+        !Array.isArray(bounds) || bounds.length !== 2 || !bounds.every(Number.isFinite) || !(bounds[0] < bounds[1]) ||
+        !["NCHW", "NHWC"].includes(rule.layout) || rule.channels !== "RGB" || rule.dtype !== "<f4")
+      throw Error("invalid input policy");
+  }
+  function checkInputPreview(v, c) {
+    const record = v.preview.items[c.id + "/model_input"]?.pixels;
+    if (!record) return;
+    const stage = c.stages.model_input;
+    const declared = v.preview.context[c.id]?.declared.model_input;
+    const [w, h] = record.wh;
+    if (!stage.metrics || !declared || declared.length !== 2 ||
+        !Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w < 1 || h < 1)
+      throw Error("invalid model preview");
+    for (let i = 0; i < 2; ++i) {
+      const d = declared[i], shape = stage[i ? "cand_shape" : "ref_shape"];
+      const dims = record.layout === "NCHW" ? [1, 3, h, w] : record.layout === "NHWC" ? [1, h, w, 3] : [h, w, 3];
+      if (!d || record.layout !== d.layout || record.dtype !== d.dtype ||
+          record.channels?.[i] !== d.channels || JSON.stringify(shape) !== JSON.stringify(dims))
+        throw Error("model preview does not match a declaration");
+    }
+  }
+  function checkLayoutTrial(t, stage, left, right) {
+    if (!t) return;
+    const [w, h] = t.wh, n = w * h;
+    const point = xy => Array.isArray(xy) && xy.length === 3 &&
+      xy.every((k, i) => Number.isInteger(k) && k >= 0 && k < [w, h, 3][i]);
+    if (stage.metrics || !stage.codes.includes("ABI") || t.diagnostic_only !== true ||
+        ![w, h].every(v => Number.isSafeInteger(v) && v > 0) ||
+        left === right || t.ref_layout !== left || t.cand_layout !== right ||
+        ![left, right].every(x => ["NCHW", "NHWC"].includes(x)) ||
+        !Number.isFinite(t.max_abs) || t.max_abs < 0 ||
+        ![t.nonzero_elements, t.different_elements, t.different_pixels].every(v => Number.isSafeInteger(v) && v >= 0) ||
+        t.different_pixels > n || t.nonzero_elements > n * 3 ||
+        t.different_elements > t.nonzero_elements ||
+        t.different_elements < t.different_pixels || t.different_elements > t.different_pixels * 3 ||
+        (t.nonzero_elements > 0) !== (t.max_abs > 0) ||
+        (t.nonzero_elements ? !point(t.max_at_xyc) : t.max_at_xyc !== null) ||
+        (t.different_pixels ? !point(t.first_over_xyc) : t.first_over_xyc !== null) ||
+        t.status !== (t.different_pixels ? "RESIDUAL" : t.nonzero_elements ? "WITHIN_TOLERANCE" : "EXACT"))
+      throw Error("invalid layout diagnostic");
+    for (const [layout, shape] of [[left, stage.ref_shape], [right, stage.cand_shape]]) {
+      const dims = layout === "NCHW" ? [1, 3, h, w] : [1, h, w, 3];
+      if (JSON.stringify(shape) !== JSON.stringify(dims)) throw Error("layout dimensions");
+    }
+  }
   function indexView(v) {
     const r = JSON.parse(v.raw);
-    if (r.format) return; // A bare NPY pair has no sample ordinals.
+    if (r.format) {
+      checkLayoutTrial(v.explain?.layout_trial, r.result, r.ref_layout, r.cand_layout);
+      return;
+    }
+    checkPolicy(r);
     const total = r.cases.length;
     v.bySample = numbered(v.handoffs, total, "selected_sample");
     if (v.explain) v.trials = numbered(v.explain.cases, total);
@@ -254,6 +310,13 @@
       const original = r.cases[n - 1], row = patch.cases[0];
       if (patch.cases.length !== 1 || row.sample !== n) throw Error("handoff");
       const trial = v.trials?.get(n);
+      checkInputPreview(v, original);
+      const x = trial?.layout_trial;
+      const declared = v.preview.context[original.id]?.declared.model_input;
+      if (x && r.policy.schema !== 2) throw Error("layout trial without policy");
+      checkLayoutTrial(x, original.stages.model_input, declared?.[0]?.layout, declared?.[1]?.layout);
+      if (v.reviewRows && JSON.stringify(x) !== JSON.stringify(v.reviewRows.get(n).explain?.layout_trial))
+        throw Error("different layout trial");
       const projected = [row];
       if (summary.has(n)) projected.push(summary.get(n));
       if (v.reviewRows) {

@@ -15,17 +15,20 @@ use std::path::PathBuf;
 
 #[derive(clap::Args)]
 pub struct Inspect {
+    /// --json=2 统一查阅脱敏分组与逐阶段事实
+    #[arg(long, require_equals=true, conflicts_with_all=["agent","summary","answer"], value_parser=clap::value_parser!(u8).range(2..=2))]
+    pub json: Option<u8>,
     /// 只读验包后按组查看。定点 --sample 或续页 --cursor 均需 --expect
     #[arg(long, conflicts_with_all=["answer","agent","after","all"])]
     pub summary: bool,
     /// 使用 --summary 返回的游标，保持相同的索引摘要与历史核验范围
-    #[arg(long, requires = "summary", conflicts_with = "sample")]
+    #[arg(long, conflicts_with_all=["sample","all","after"])]
     pub cursor: Option<String>,
     /// --answer=3 分列阶段事实，--answer=2 只读含 evidence/2 的批次或短答目录。旧式移交用 --agent。不重读原件
     #[arg(long, require_equals=true, value_parser=answer_version, conflicts_with="agent")]
     pub answer: Option<crate::AnswerVersion>,
     /// 从上一页末条原序号后续查。要求同一 review 摘要和适用的旧报告
-    #[arg(long, requires_all=["answer","expect"], conflicts_with_all=["sample","all"])]
+    #[arg(long, requires="expect", conflicts_with_all=["sample","all"])]
     pub after: Option<usize>,
     /// 整份结果目录，须含 review.json 及所依赖的原文
     pub dir: PathBuf,
@@ -423,12 +426,18 @@ impl Inspect {
         } else {
             "MATCH"
         });
-        if self.answer.is_some() || self.summary {
+        if self.json.is_none()
+            && (self.agent || self.answer.is_some() || self.summary)
+            && crate::machine::extended(&r)
+        {
+            return Err("EXTENDED_POLICY");
+        }
+        if self.json.is_some() || self.answer.is_some() || self.summary {
             let facts = evidence.ok_or("EVIDENCE_REQUIRED")?;
             let exit_code = r.exit_code;
             expected["evidence_sha256"] = json!(facts.digest);
             expected["cases"] = Value::Array(rows);
-            let input = crate::answer2::Input {
+            let input = crate::facts::Input {
                 command: "inspect",
                 report: &r,
                 previous: previous.as_ref(),
@@ -437,13 +446,15 @@ impl Inspect {
                 evidence: &facts.doc,
                 prior: facts.prior.as_ref().filter(|_| previous.is_some()),
             };
-            let query = crate::answer2::Query {
+            let query = crate::facts::Query {
                 sample: self.sample,
                 all: self.all,
                 after: self.after,
                 pinned: self.expect.is_some(),
             };
-            let doc = if self.summary {
+            let doc = if self.json.is_some() {
+                crate::machine::project(&input, query, self.cursor.as_deref())?
+            } else if self.summary {
                 crate::summary::project(
                     &input,
                     crate::summary::Query {
@@ -498,7 +509,20 @@ impl Inspect {
     }
 
     pub fn run(self) -> Result<u8> {
+        if self.json.is_none()
+            && ((self.cursor.is_some() && !self.summary)
+                || (self.after.is_some() && self.answer.is_none()))
+        {
+            return Ok(crate::emit_agent(
+                &crate::summary::read_failure("INVALID_ARGUMENT"),
+                2,
+            ));
+        }
         let (v, code) = match self.read(None) {
+            Err("EXTENDED_POLICY") => return Ok(crate::machine::legacy_error(Some("inspect"))),
+            Err(e) if self.json.is_some() => {
+                return Ok(crate::emit_agent(&crate::machine::read_failure(e), 2));
+            }
             Ok(ok) => ok,
             Err(e) if self.summary => {
                 return Ok(crate::emit_agent(&crate::summary::read_failure(e), 2));
@@ -524,7 +548,7 @@ impl Inspect {
                 });
             }
         };
-        if self.agent || self.answer.is_some() || self.summary {
+        if self.json.is_some() || self.agent || self.answer.is_some() || self.summary {
             return Ok(crate::emit_agent(&v, code));
         }
         human(&v, code)?;

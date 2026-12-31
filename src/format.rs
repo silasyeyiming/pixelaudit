@@ -74,6 +74,52 @@ pub struct Policy {
     pub target_wh: Wh,
     pub atol: f64,
     pub rtol: f64,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub model_input: Option<ModelInput>,
+}
+
+/// Explicit physical input contract. Do not learn these rules from either run.
+#[derive(Debug, Deserialize, Serialize, PartialEq, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct ModelInput {
+    pub dtype: Dtype,
+    pub layout: Layout,
+    pub channels: Channels,
+    pub value_range: [f64; 2],
+}
+impl ModelInput {
+    pub const LEGACY: Self = Self {
+        dtype: Dtype::F32,
+        layout: Layout::Nchw,
+        channels: Channels::Rgb,
+        value_range: [0., 1.],
+    };
+
+    fn valid(self) -> bool {
+        let [lo, hi] = self.value_range;
+        self.dtype == Dtype::F32
+            && matches!(self.layout, Layout::Nchw | Layout::Nhwc)
+            && self.channels == Channels::Rgb
+            && lo.is_finite()
+            && hi.is_finite()
+            && lo < hi
+    }
+
+    // Bound only what can be represented in the input. The actual policy
+    // endpoints remain f64 and are checked before any admission decision.
+    pub fn max_magnitude(self) -> f64 {
+        let [lo, hi] = self.value_range;
+        lo.abs().max(hi.abs()).min(f64::from(f32::MAX))
+    }
+
+    pub fn max_span(self) -> f64 {
+        let [lo, hi] = self.value_range;
+        (hi - lo).min(2. * f64::from(f32::MAX))
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -234,13 +280,8 @@ impl Meta {
     pub fn wh(&self) -> Option<Wh> {
         self.layout.wh(&self.shape)
     }
-    pub fn abi(&self, stage: Stage) -> bool {
-        (self.dtype, self.layout, self.channels)
-            == if stage == Stage::ModelInput {
-                (Dtype::F32, Layout::Nchw, Channels::Rgb)
-            } else {
-                (Dtype::U8, Layout::Hwc, Channels::Bgr)
-            }
+    pub fn abi(&self, stage: Stage, policy: &Policy) -> bool {
+        (self.dtype, self.layout, self.channels) == policy.abi(stage)
     }
 }
 pub fn valid_wh([w, h]: Wh) -> bool {
@@ -372,16 +413,42 @@ impl Capacity {
 }
 
 impl Policy {
+    pub fn input(&self) -> ModelInput {
+        self.model_input.unwrap_or(ModelInput::LEGACY)
+    }
+
+    pub fn abi(&self, stage: Stage) -> (Dtype, Layout, Channels) {
+        if stage == Stage::ModelInput {
+            let input = self.input();
+            (input.dtype, input.layout, input.channels)
+        } else {
+            (Dtype::U8, Layout::Hwc, Channels::Bgr)
+        }
+    }
+
+    pub fn range(&self, stage: Stage) -> Option<[f64; 2]> {
+        (stage == Stage::ModelInput).then(|| self.input().value_range)
+    }
+
+    pub fn valid_rules(&self) -> bool {
+        let supported = match (self.schema, self.model_input) {
+            (1, None) => true,
+            (2, Some(input)) => input.valid(),
+            _ => false,
+        };
+        supported
+            && token(&self.policy_id, 64)
+            && valid_wh(self.target_wh)
+            && [self.atol, self.rtol]
+                .into_iter()
+                .all(|x| (0.0..=1.0).contains(&x))
+    }
+
     pub fn validate(&self, suite: &Suite) -> Result<()> {
         require(
-            self.schema == 1
-                && token(&self.policy_id, 64)
-                && valid_wh(self.target_wh)
-                && [self.atol, self.rtol]
-                    .into_iter()
-                    .all(|x| (0.0..=1.0).contains(&x)),
+            self.valid_rules(),
             Code::Schema,
-            "policy 的标识、目标尺寸或容差无效",
+            "policy 的标识、目标尺寸、容差或 model_input 规则无效。schema 2 需要明确的模型输入声明与递增的有限值域",
         )?;
         Capacity::check(suite, self.target_wh, self.mode)?;
         Ok(())
@@ -512,6 +579,7 @@ mod tests {
         let mut p = Policy {
             schema: 1,
             policy_id: "strict-input".into(),
+            model_input: None,
             target_wh: [7711, 2901],
             mode: Mode::Input,
             atol: 1e-6,

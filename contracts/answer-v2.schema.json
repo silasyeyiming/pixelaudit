@@ -2732,7 +2732,7 @@
           ]
         },
         "engine_version": {
-          "const": "0.1.1"
+          "const": "0.2.0"
         },
         "summary": {
           "$ref": "#/$defs/summary"

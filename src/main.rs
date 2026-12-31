@@ -13,6 +13,7 @@ mod diagnostics;
 mod error;
 mod evidence;
 mod explain;
+mod facts;
 mod first_use;
 mod format;
 mod guide;
@@ -21,6 +22,7 @@ mod history;
 mod html;
 mod images;
 mod inspect;
+mod machine;
 mod metrics;
 mod npy;
 mod originals;
@@ -97,7 +99,7 @@ enum Command {
     },
     /// 一次创建套件、调用两个可信程序并对比实际输入
     #[command(
-        after_help = "只运行你明确授权的可信程序。--capture-scope input 只请求输入，逐端实收见 capture-scope.json。\n示例  pixelaudit pair --images images --ref-program ./ref --cand-program ./cand --answer=2 -o audit"
+        after_help = "只运行你明确授权的可信程序。--capture-scope input 只请求输入，逐端实收见 capture-scope.json。\n示例  pixelaudit pair --images images --ref-program ./ref --cand-program ./cand --json=2 -o audit"
     )]
     Pair(capture::Pair),
     /// 按套件逐图启动一个可信采集程序，生成标准记录
@@ -106,17 +108,17 @@ enum Command {
     Ci(ci::Ci),
     /// 根据固定套件与策略比较两端记录。交班用 --handoff -o 新目录
     #[command(
-        after_help = "批次分组  pixelaudit compare --batch records --summary -o audit\n批次短答  pixelaudit compare --batch records --answer=2 -o audit"
+        after_help = "批次分组  pixelaudit compare --batch records --json=2 -o audit\n已有结果  pixelaudit inspect audit --json=2"
     )]
     Compare(Compare),
     /// 只读核查整份交接目录，不重读原始采集，返回源批次退出码
     #[command(
-        after_help = "定点回查  pixelaudit inspect after --summary --sample 96 --expect <REVIEW_SHA256> --previous after/previous.json\n只读示例  pixelaudit inspect after --answer=2 --sample 1 --previous after/previous.json --expect <REVIEW_SHA256>\n续页用 --after 上页末条样本序号，须绑定同一 review 摘要，复验另带 --previous。"
+        after_help = "先用 pixelaudit inspect audit --json=2 取得 review_sha256。\n定点回查  pixelaudit inspect audit --json=2 --sample 1 --expect <REVIEW_SHA256>\n复验另带 --previous after/previous.json。"
     )]
     Inspect(Inspect),
     /// 固定参考端和策略，检查新候选的变化。交班用 --handoff -o 新目录
     #[command(
-        after_help = "重算旧候选，核对旧声明  pixelaudit recheck --previous-run records/previous --batch records --answer=2 -o after\n仅引用同版旧报告  pixelaudit recheck --previous old/report.json --batch records --answer=2 -o after"
+        after_help = "重算旧候选，核对旧声明  pixelaudit recheck --previous-run records/previous --batch records --json=2 -o after\n仅引用同版旧报告  pixelaudit recheck --previous old/report.json --batch records --json=2 -o after"
     )]
     Recheck {
         /// 同版本可信旧报告。按原文核对，不重读历史实物
@@ -176,9 +178,9 @@ struct Diff {
     /// 完整预览的编码预算，默认 4 MiB，指定单个样本时默认 12 MiB
     #[arg(long, requires="preview",value_parser=clap::value_parser!(u8).range(1..=48))]
     preview_budget_mib: Option<u8>,
-    /// 只向 stdout 写 JSON
-    #[arg(long)]
-    json: bool,
+    /// --json=2 查询脱敏证据。裸 --json 保持原输出
+    #[arg(long, num_args=0..=1, require_equals=true, value_parser=clap::value_parser!(u8).range(2..=2))]
+    json: Option<Option<u8>>,
     /// 只向 stdout 写一条脱敏的 pixelaudit.agent/1 摘要
     #[arg(long, conflicts_with = "json")]
     agent: bool,
@@ -229,14 +231,14 @@ struct Compare {
     candidate: Option<PathBuf>,
     #[arg(short, long)]
     out: PathBuf,
-    /// 只向 stdout 写 JSON
-    #[arg(long)]
-    json: bool,
+    /// --json=2 查询脱敏证据。裸 --json 保持原输出
+    #[arg(long, num_args=0..=1, require_equals=true, value_parser=clap::value_parser!(u8).range(2..=2))]
+    json: Option<Option<u8>>,
     /// 只向 stdout 写一条脱敏的 pixelaudit.agent/1 摘要
     #[arg(long, conflicts_with = "json")]
     agent: bool,
     /// 按原报告序号交接单个样本，保留整批判定（从 1 起）
-    #[arg(long, requires = "agent")]
+    #[arg(long)]
     sample: Option<usize>,
     /// Only guide may supply the digests of the four approved documents.
     #[arg(skip)]
@@ -363,11 +365,26 @@ fn prepare_compare(
     if build.is_none() {
         require_snapshot_allowed()?;
     }
-    if c.handoff || c.answer.is_some() || c.summary {
+    let machine = c.json == Some(Some(2));
+    if c.sample.is_some() && !c.agent && !machine {
+        return Err(Code::Schema
+            .err("--sample requires --agent or --json=2")
+            .at(Failure::Argument));
+    }
+    if machine
+        && (c.preview != Preview::None
+            || c.preview_case.is_some()
+            || c.preview_budget_mib.is_some())
+    {
+        return Err(Code::Schema
+            .err("Use HTML separately for previews")
+            .at(Failure::Argument));
+    }
+    if c.handoff || c.answer.is_some() || c.summary || machine {
         c.no_html = true;
         c.explain = true;
     }
-    let private = c.agent || c.answer.is_some() || c.summary;
+    let private = c.agent || c.answer.is_some() || c.summary || machine;
     let display = pair
         .as_ref()
         .map_or_else(|| c.out.clone(), |(display, _)| display.clone());
@@ -442,12 +459,13 @@ fn prepare_compare(
         .is_some_and(|old| old.recomputed.is_some());
     // Preserve the legacy four-file offline review for --agent and the
     // exact --handoff packet. Recomputed snapshots already carry evidence.
-    let supplemental = build.is_none() && !c.agent && !c.json && !c.handoff;
-    let mut locations = (supplemental || recomputed).then(evidence::Locations::default);
+    let supplemental = build.is_none() && !c.agent && c.json != Some(None) && !c.handoff;
+    let mut locations =
+        (supplemental || recomputed || c.handoff).then(evidence::Locations::default);
     let focus = preview.focus.clone();
     let mut analysis = analysis::Index::new(output.path());
     analysis.trials.configure(c.explain, c.confirmed.is_some());
-    let progress = !private && !c.json && std::io::stderr().is_terminal();
+    let progress = !private && c.json.is_none() && std::io::stderr().is_terminal();
     let r = compare::compare(
         &suite,
         &policy,
@@ -493,6 +511,12 @@ fn prepare_compare(
             Ok(())
         },
     )?;
+    if !machine
+        && (c.agent || c.json.is_some() || c.answer.is_some() || c.summary)
+        && machine::extended(&r)
+    {
+        return Err(machine::unsupported());
+    }
     let bytes = storage::json(&r).map_err(error::output)?;
     let mut change_bytes = None;
     let changes = if let Some(old) = &baseline {
@@ -542,6 +566,7 @@ fn prepare_compare(
     }
     let evidence = locations
         .as_ref()
+        .filter(|_| !c.handoff || recomputed || machine::extended(&r))
         .map(|lookup| {
             lookup.encode(
                 &r,
@@ -575,14 +600,14 @@ fn prepare_compare(
         None
     };
     let review_pin = review.as_ref().map(|(_, raw)| storage::sha(raw));
-    let facts_for_view = || -> Result<answer2::Input<'_>> {
+    let facts_for_view = || -> Result<facts::Input<'_>> {
         let (index, _) = review
             .as_ref()
             .ok_or_else(|| Code::Schema.err("缺少交接索引"))?;
         let facts = evidence
             .as_ref()
             .ok_or_else(|| Code::Schema.err("缺少证据索引"))?;
-        Ok(answer2::Input {
+        Ok(facts::Input {
             command,
             report: &r,
             previous: baseline.as_ref().map(|b| &b.report),
@@ -597,6 +622,27 @@ fn prepare_compare(
                 .map(|v| &v.supporting),
         })
     };
+    if machine {
+        let doc = if let Some(b) = &build {
+            machine::build(ci::answer(b, &r)?, &r)
+        } else {
+            let input = facts_for_view()?;
+            machine::project(
+                &input,
+                facts::Query {
+                    sample: c.sample,
+                    ..Default::default()
+                },
+                None,
+            )
+            .map_err(|tag| Code::Schema.err(tag))?
+        };
+        analysis.save(&r, &bytes).map_err(error::output)?;
+        return Ok(Prepared {
+            output,
+            announce: Box::new(move || Ok(emit_agent(&doc, r.exit_code))),
+        });
+    }
     if c.summary {
         let page = summary::project(&facts_for_view()?, summary::Query::default())
             .map_err(|reason| Code::Schema.err(reason))?;
@@ -608,7 +654,7 @@ fn prepare_compare(
     }
     let project = |version, all| -> Result<serde_json::Value> {
         let input = facts_for_view()?;
-        let query = answer2::Query {
+        let query = facts::Query {
             all,
             ..Default::default()
         };
@@ -746,7 +792,7 @@ fn prepare_compare(
             if c.agent {
                 return Ok(emit_agent(stdout.as_ref().unwrap_or(&summary), r.exit_code));
             }
-            if c.json {
+            if c.json.is_some() {
                 std::io::stdout().write_all(&bytes)?;
             } else {
                 first_use::Opening::batch(&r, focus.as_deref()).print();
@@ -918,6 +964,11 @@ fn run(cmd: Command) -> Result<u8> {
         }
         Command::Preflight(options) => options.run(),
         Command::Diff(d) => {
+            if d.json == Some(Some(2)) && (d.out.is_some() || d.explain) {
+                return Err(Code::Schema
+                    .err("--json=2 is a read-only array query")
+                    .at(Failure::Argument));
+            }
             let (q, a, b) = quick::diff(
                 &d.reference,
                 &d.candidate,
@@ -926,6 +977,13 @@ fn run(cmd: Command) -> Result<u8> {
                 d.rtol,
                 d.confirmed.as_ref(),
             )?;
+            if d.json == Some(Some(2)) {
+                let mut doc = machine::envelope(answer3::quick(&q, &a, &b));
+                if let Some(trial) = diagnostics::layout_trial(&a, &b, q.atol, q.rtol) {
+                    doc["layout_trial"] = trial;
+                }
+                return Ok(emit_agent(&doc, q.exit_code));
+            }
             if d.answer.is_some() {
                 let facts = answer3::quick(&q, &a, &b);
                 return Ok(emit_agent(&facts, q.exit_code));
@@ -944,7 +1002,7 @@ fn run(cmd: Command) -> Result<u8> {
                 if d.confirmed.is_none() {
                     summary = agent::selected(&summary, trial.patch.clone());
                 }
-                if d.json && d.out.is_none() {
+                if d.json.is_some() && d.out.is_none() {
                     let _ = std::io::stderr().write_all(trial.raw.as_bytes());
                 }
             }
@@ -965,7 +1023,7 @@ fn run(cmd: Command) -> Result<u8> {
                     html::render(&[view]).map_err(error::output)?.as_bytes(),
                 )?;
                 if !d.agent {
-                    if d.json {
+                    if d.json.is_some() {
                         eprintln!("{}", out.display());
                     } else {
                         guide::saved_quick(&q, &out);
@@ -975,7 +1033,7 @@ fn run(cmd: Command) -> Result<u8> {
             if d.agent {
                 return Ok(emit_agent(&summary, q.exit_code));
             }
-            if d.json {
+            if d.json.is_some() {
                 std::io::stdout().write_all(&bytes)?;
             } else {
                 first_use::Opening::quick(&q).print();
@@ -1203,9 +1261,16 @@ fn human_output() -> bool {
 }
 
 fn main() -> ExitCode {
+    let machine_request = machine::request();
     let cli = match first_use::parse() {
         Ok(cli) => cli,
         Err(e) => {
+            if e.use_stderr()
+                && let Some(command) = machine_request
+            {
+                let error = Code::Schema.err("Invalid arguments").at(Failure::Argument);
+                return emit_agent(&machine::failure(command, &error), 2).into();
+            }
             if e.use_stderr()
                 && let Some((command, version)) = requested_groups()
             {
@@ -1286,6 +1351,17 @@ fn main() -> ExitCode {
     match run(cli.command) {
         Ok(n) => n.into(),
         Err(e) => {
+            if let Some(command) = machine_request {
+                return emit_agent(&machine::failure(command, &e), 2).into();
+            }
+            if e.object == Some("--json=2") {
+                return machine::legacy_error(
+                    summary_command
+                        .or(agent_command)
+                        .or(answer_command.map(|x| x.0)),
+                )
+                .into();
+            }
             if let Some(command) = summary_command {
                 return emit_agent(&summary::failure(command, &e), 2).into();
             }

@@ -116,11 +116,11 @@ fn exception(c: &Context<'_>, i: usize) -> Value {
                     issue["declared"][side] = declared[side].clone();
                 }
             }
-            issue["required"] = json!(if stage == Stage::ModelInput {
-                "<f4 NCHW RGB"
-            } else {
-                "|u1 HWC BGR"
-            });
+            issue["required"] = json!(
+                crate::facts::expected(&c.report.policy, stage)
+                    .map(|v| v.as_str().unwrap_or_default().to_owned())
+                    .join(" ")
+            );
         }
         entry["issues"][stage.name()] = issue;
         if let Some(doc) = &c.analysis.trials.doc {

@@ -180,6 +180,7 @@ pub(crate) fn publish(
         let p = Policy {
             schema: 1,
             policy_id: format!("strict-{name}"),
+            model_input: None,
             mode,
             target_wh: target,
             atol: 1e-6,

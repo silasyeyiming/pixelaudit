@@ -2,6 +2,12 @@
 
 [Releases](https://github.com/silasyeyiming/pixelaudit/releases) · [English](../README.md) · [简体中文](../README.zh-CN.md) · [MIT](../LICENSE) · [Third-party components](../THIRD_PARTY.md)
 
+## v0.2.0
+
+New scripts can use [`--json=2`](JSON.md) to find rare batch outcomes and inspect their measured facts. [Explicit input policies](POLICY.md) support normalized FP32 and matched NCHW or NHWC. Keep the old policy for existing [0,1] runs. Rebuild both rounds from raw records when changing engine versions.
+
+新增统一机器查询，可从整批定位单例，分开核对数值、合规性、证据缺口和变化。旧策略仍用 [0,1]。新值域和布局需显式声明。升级时保留原记录，用同一新版本重新计算两轮。
+
 ## v0.1.1
 
 The first-use report now separates measured differences, checks by side and missing evidence. Switch between English and Chinese in the report, or add `--lang en` to `demo`, `diff` and `compare`. Existing machine replies and exit codes remain available. The local demo also creates a reusable practice batch. [English screenshot](images/demo.png) · [Protocol compatibility](COMPATIBILITY.md)

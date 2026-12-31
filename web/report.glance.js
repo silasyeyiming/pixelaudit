@@ -24,10 +24,10 @@ function updateGlance(c, n) {
     DIFF: L("数值超差", "Values over tolerance"),
   };
   const numbers = m ? state[relation] : null;
-  const limit = report.policy?.model_input?.value_range ?? [0,1];
-  const range = "[" + limit.join(",") + "]";
+  const range = interval(inputRule(report).value_range);
   const both = d.ref_codes.includes("RANGE") && d.cand_codes.includes("RANGE");
   const rules = both ? [L("双侧超出 ", "Both sides outside ") + range + " (RANGE)"] : [];
+  if (!quick && report.policy.schema === 2) rules.unshift(policyLabel(report));
   const missing = [];
   for (const side of ["ref", "cand"]) {
     const ref = side === "ref", name = ref ? L("参考端", "Reference") : L("候选端", "Candidate");

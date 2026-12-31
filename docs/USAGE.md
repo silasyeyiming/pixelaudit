@@ -14,13 +14,13 @@
 
 | 手头材料 | 第一步 |
 |---|---|
-| 已知先后顺序的两个 NPY | `./pixelaudit diff ref.npy cand.npy --answer=3`。布局未知或有歧义先核实 |
-| 标准批次 | `./pixelaudit compare --batch records --summary -o audit`。若文件散放，改用 `--suite S --policy P --ref R --cand C`，有原件核验要求时指定 `--originals DIR` |
-| 已出结果 | `./pixelaudit inspect audit --summary`。已有构建任务用[受信 CI](CI.md)核实任务和程序 |
-| 当前批次与旧候选 | `./pixelaudit recheck --previous-run previous --batch records --summary -o after`。只有同版旧报告时使用 `--previous old/report.json` |
+| 已知先后顺序的两个 NPY | `./pixelaudit diff ref.npy cand.npy --json=2`。布局未知或有歧义先核实 |
+| 标准批次 | `./pixelaudit compare --batch records --json=2 -o audit`。若文件散放，改用 `--suite S --policy P --ref R --cand C`，有原件核验要求时指定 `--originals DIR` |
+| 已出结果 | `./pixelaudit inspect audit --json=2`。已有构建任务用[受信 CI](CI.md)核实任务和程序 |
+| 当前批次与旧候选 | `./pixelaudit recheck --previous-run previous --batch records --json=2 -o after`。只有同版旧报告时使用 `--previous old/report.json` |
 | 源码 | 先读[真实消费点示例](V7-SOURCE.md)。获准后再用 `./pixelaudit guide connect` 查看接线并采集 |
 
-[分组摘要](V7-SUMMARY.md)和旧短答都不会生成网页。要查看离线分组和热力图，在新输出路径生成普通报告，再用 `inspect` 读取。程序返回 1 或 2 也可能完整写入了证据。请先核操作状态和业务码。
+[分组摘要](JSON.md)和旧短答都不会生成网页。要查看离线分组和热力图，在新输出路径生成普通报告，再用 `inspect` 读取。程序返回 1 或 2 也可能完整写入了证据。请先核操作状态和业务码。
 
 ### 直接进入向导
 
@@ -31,12 +31,12 @@
 ## 直接比较和复验
 
 ```sh
-./pixelaudit compare --batch records --answer=2 -o audit
-./pixelaudit recheck --previous-run previous --batch records --answer=2 -o after
-./pixelaudit recheck --previous audit/report.json --batch records-next --answer=2 -o next
+./pixelaudit compare --batch records --json=2 -o audit
+./pixelaudit recheck --previous-run previous --batch records --json=2 -o after
+./pixelaudit recheck --previous audit/report.json --batch records-next --json=2 -o next
 ```
 
-三条命令均保留本地证据，只向标准输出写一条 [短答复](AGENT.md#直接回复核验结果)。要看网页时去掉 `--answer=2`，运行后打开结果目录的 `index.html`。需要同一次结果的短答时运行 `./pixelaudit inspect audit --answer=2`，不再读取原始数组。裸 `--answer` 仍为旧协议。两份孤立 NPY 可用 `diff --answer=3`，兼容 `diff --agent`。[新版短答和证据边界](ANSWER.md)
+三条命令均保留本地证据，向标准输出写一条[脱敏结果](JSON.md)。要看网页时去掉 `--json=2`，再用 `./pixelaudit inspect audit --json=2` 读同一轮。裸 `--answer` 与裸 `--json` 供旧脚本兼容。扩展策略见[值域和布局](POLICY.md)。
 
 `previous` 指旧候选目录，内含 `run.json` 与实物。`--previous-run` 用本轮同一套件、策略、参考记录和原件范围重新读取旧候选并核对附件。旧轮可以有已确认违规，不能缺证。`--previous` 直接使用可信同版报告原文，不重读历史数组。两种方式互斥，均要求两次独立采集，参考记录相同，候选生产者和入口连续。不要改写旧文件来消除版本差异。带构建身份的复验请使用 `ci --previous`。
 

@@ -5,7 +5,7 @@ mod facts;
 mod issues;
 
 use crate::{
-    answer2::{Input, Query},
+    facts::{Input, Query},
     format::{MAX_JSON, STAGES},
     npy::Array,
     quick::Quick,
@@ -50,7 +50,7 @@ pub(crate) fn row(input: &Input<'_>, i: usize) -> Value {
         &review["attachments"],
         i,
     );
-    out["gaps"] = json!(crate::answer2::facts::gaps(
+    out["gaps"] = json!(crate::facts::detail::gaps(
         &input.report.cases[i],
         review,
         input.report.mode

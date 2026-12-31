@@ -231,7 +231,11 @@ pub(crate) fn trial(row: &Value) -> Value {
                 "max_abs":region["max_abs"],"max_at_xyc":region["max_at_xyc"],"first_at_xyc":region["first_at_xyc"]});
         }
     }
-    json!({"padding":padding,"fp16":row["fp16"]})
+    let mut v = json!({"padding":padding,"fp16":row["fp16"]});
+    if let Some(aligned) = row.get("layout_trial") {
+        v["layout_trial"] = aligned.clone();
+    }
+    v
 }
 
 fn facts(r: &Report, i: usize, s: &Sources<'_>) -> Value {

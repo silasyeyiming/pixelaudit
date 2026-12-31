@@ -44,7 +44,7 @@ inline void dimensions(std::size_t h, std::size_t w) {
 inline void source(const Buffer &b, Dtype expected) {
   check(b.memory == Memory::Cpu, "requires confirmed readable CPU memory");
   check(b.dtype == expected,
-        expected == Dtype::U8 ? "expected uint8 HWC" : "expected FP32 NCHW");
+        expected == Dtype::U8 ? "expected uint8 HWC" : "expected FP32 tensor");
   check(b.data != nullptr, "null CPU buffer");
 }
 inline void write(const std::string &file, const void *cpu, std::size_t rows,
@@ -115,6 +115,24 @@ inline void nchw_f32(const std::string &file, const Buffer &b, std::size_t h,
   detail::write(file, b.data, 1, size, size, b.available_bytes, "<f4",
                 "1, 3, " + std::to_string(h) + ", " + std::to_string(w));
 }
+// Preserve memory order and reject padded tensors. A physical [1,3,N,3]
+// may also describe NCHW, so the caller must supply the matching layout to
+// capture or pack and select the corresponding policy.
+inline void nhwc_f32(const std::string &file, const Buffer &b, std::size_t h,
+                     std::size_t w) {
+  static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559,
+                "requires IEEE float32");
+  detail::source(b, Dtype::F32);
+  detail::dimensions(h, w);
+  detail::check(b.step_bytes == w * 3 * sizeof(float),
+                "expected contiguous FP32 NHWC rows");
+  const std::uint16_t one = 1;
+  detail::check(*reinterpret_cast<const unsigned char *>(&one) == 1,
+                "requires little endian CPU");
+  const auto size = 3 * h * w * sizeof(float);
+  detail::write(file, b.data, 1, size, size, b.available_bytes, "<f4",
+                "1, " + std::to_string(h) + ", " + std::to_string(w) + ", 3");
+}
 // Original signatures contractually require a known, readable CPU span.
 inline void hwc_u8(const std::string &file, const std::uint8_t *cpu,
                    std::size_t h, std::size_t w, std::size_t step_bytes,
@@ -129,6 +147,15 @@ inline void nchw_f32(const std::string &file, const float *cpu,
   nchw_f32(file,
            {Memory::Cpu, Dtype::F32, cpu, elements * sizeof(float),
             w * sizeof(float)},
+           h, w);
+}
+inline void nhwc_f32(const std::string &file, const float *cpu,
+                     std::size_t elements, std::size_t h, std::size_t w) {
+  detail::dimensions(h, w);
+  detail::check(elements == 3 * h * w, "expected a contiguous 1xHxWx3 tensor");
+  nhwc_f32(file,
+           {Memory::Cpu, Dtype::F32, cpu, elements * sizeof(float),
+            3 * w * sizeof(float)},
            h, w);
 }
 #ifdef PIXELAUDIT_OPENCV
@@ -252,6 +279,15 @@ public:
   }
   void tensor(const Buffer &b, std::size_t h, std::size_t w) const {
     nchw_f32(path("model_input"), b, h, w);
+    receipt("model_input.npy");
+  }
+  void tensor_nhwc(const float *cpu, std::size_t elements, std::size_t h,
+                   std::size_t w) const {
+    nhwc_f32(path("model_input"), cpu, elements, h, w);
+    receipt("model_input.npy");
+  }
+  void tensor_nhwc(const Buffer &b, std::size_t h, std::size_t w) const {
+    nhwc_f32(path("model_input"), b, h, w);
     receipt("model_input.npy");
   }
 #ifdef PIXELAUDIT_ORT

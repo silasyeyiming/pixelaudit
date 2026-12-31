@@ -3,7 +3,7 @@
 use crate::{
     Cli,
     error::{Cause, Code, Error, Failure},
-    format::{Kind, Mode, STAGES},
+    format::{Dtype, Kind, Layout, Mode, STAGES},
     quick::Quick,
     report::{Report, StageResult, Status},
 };
@@ -126,7 +126,7 @@ pub fn parse() -> clap::error::Result<Cli> {
                     "sample" => "Focus on a sample by its one-based report number",
                     "summary" => "Group the batch in a compact machine reply",
                     "answer" => "Versioned evidence query",
-                    "json" => "Print machine-readable JSON",
+                    "json" => "Use --json=2 for machine-readable evidence. Bare --json retains the old contract",
                     "handoff" => "Write a complete handoff directory. Review sensitive details before sharing",
                     "explain" => "Add read-only diagnostic trials without changing the verdict",
                     "no_html" => "Skip HTML generation",
@@ -254,6 +254,36 @@ fn rules(d: &StageResult, range: Option<&str>, en: bool) -> String {
     lines.join(" · ")
 }
 
+fn interval([lo, hi]: [f64; 2]) -> String {
+    fn edge(x: f64) -> String {
+        if x == 0. {
+            "0".into()
+        } else if (1e-6..1e21).contains(&x.abs()) {
+            x.to_string()
+        } else {
+            format!("{x:e}")
+        }
+    }
+    format!("[{},{}]", edge(lo), edge(hi))
+}
+
+fn requirement(r: &Report, bounds: &str) -> String {
+    let input = r.policy.input();
+    let dtype = match input.dtype {
+        Dtype::F32 => "float32",
+        Dtype::U8 => "uint8",
+    };
+    let layout = match input.layout {
+        Layout::Nchw => "NCHW",
+        Layout::Nhwc => "NHWC",
+        Layout::Hwc => "HWC",
+    };
+    format!(
+        "policy/{} · {dtype} · {layout} · RGB · {bounds}",
+        r.policy.schema
+    )
+}
+
 // Never interpolate user IDs, paths or producer text into a fallback page.
 pub struct Opening {
     pub status: Status,
@@ -299,7 +329,7 @@ impl Opening {
             };
         };
         let d = &c.stages.model_input;
-        let bounds = "[0,1]";
+        let bounds = interval(r.policy.input().value_range);
         Self {
             status: r.status,
             number: Some(n + 1),
@@ -342,7 +372,11 @@ impl Opening {
                     );
                 }
                 notes.push(show(en, "模型效果未测", "Model effects untested").into());
-                [values(d, en), rules(d, Some(bounds), en), notes.join(" · ")]
+                let mut checked = rules(d, Some(&bounds), en);
+                if r.policy.schema == 2 {
+                    checked = format!("{} · {}", requirement(r, &bounds), checked);
+                }
+                [values(d, en), checked, notes.join(" · ")]
             }),
         }
     }

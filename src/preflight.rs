@@ -18,6 +18,9 @@ use std::{
     after_help = "pixelaudit preflight diff ref.npy cand.npy\npixelaudit preflight compare --batch records --answer=3\npixelaudit preflight pair --images images --width 640 --height 640 --full\npixelaudit preflight capture --suite suite.json --images images"
 )]
 pub struct Options {
+    /// --json=2 只读预检，不作正式判定
+    #[arg(long, global=true, require_equals=true, conflicts_with="answer", value_parser=clap::value_parser!(u8).range(2..=2))]
+    pub json: Option<u8>,
     /// --answer=3 输出脱敏能力检查，不作业务判定
     #[arg(long, global=true, require_equals=true, value_parser=crate::only_three)]
     pub answer: Option<AnswerVersion>,
@@ -87,10 +90,10 @@ enum Target {
 
 const DIFF: &str =
     "NPY 1.0，C 顺序，|u1 或小端 <f4，单图三通道 HWC、NHWC 或 NCHW。原值比较，允许负值。";
-const RECORDS: &str = "套件、策略、独立双端记录。输入 RGB NCHW <f4 且在 [0,1]。完整模式另需 BGR HWC |u1 解码与画布及实测几何，resized 可选。";
+const RECORDS: &str = "套件、策略、独立双端记录。模型输入为 RGB <f4。策略 1 要求 NCHW [0,1]，策略 2 使用声明的布局与值域。完整模式另需 BGR HWC |u1 解码与画布及实测几何，resized 可选。";
 const LIVE: &str =
     "静态 RGB8 PNG，无 EXIF、动画或透明。仅用已获授权、可读取 CPU 数组并遵守采集协议的程序。";
-const BACKUP: &str = "保留原件和 dtype。非 [0,1] 数据用 diff 原值核对，禁止裁剪。FP16、Fortran、JPEG 原件均未开放，另采支持的 CPU 快照。转为 PNG 只建立新来源。";
+const BACKUP: &str = "保留原件和 dtype。非 [0,1] 数据用 diff 原值核对或用策略 2 声明范围，禁止裁剪。FP16、Fortran、JPEG 原件均未开放，另采支持的 CPU 快照。转为 PNG 只建立新来源。";
 
 fn program(path: Option<&Path>, name: &'static str) -> Result<Option<String>> {
     let Some(p) = path else { return Ok(None) };
@@ -291,6 +294,12 @@ impl Options {
             "status":if ready{"SUPPORTED"}else{"NEEDS_ATTENTION"},"exit_code":code,
             "formal_verdict":false,"programs_executed":false,"detail":detail,
             "requirements":{"diff":DIFF,"compare":RECORDS,"live":LIVE},"fallback":BACKUP,"next_step":next});
+        if self.json.is_some() {
+            return Ok(crate::emit_agent(&crate::machine::envelope(doc), code));
+        }
+        if self.answer.is_some() && detail["policy_schema"].as_u64().is_some_and(|v| v > 1) {
+            return Err(crate::machine::unsupported());
+        }
         if self.answer.is_some() {
             return Ok(crate::emit_agent(&doc, code));
         }

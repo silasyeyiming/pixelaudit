@@ -125,7 +125,7 @@ impl<'a> Index<'a> {
             } => {
                 self.audit.begin(*records);
                 self.audit.source_wh.push(sample.wh);
-                self.trials.begin();
+                self.trials.begin(*records);
                 self.cases.insert(sample.id.clone(), BTreeMap::new());
             }
             Observation::Values {
