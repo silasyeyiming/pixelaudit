@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import stat
 import sys
 import zlib
@@ -93,7 +94,25 @@ def load(path, digest=None):
     return parse(data), sha
 
 
-def check_metric_extent(name, d, pinned):
+def input_contract(policy):
+    check(type(policy["schema"]) is int)
+    if policy["schema"] == 1:
+        check("model_input" not in policy)
+        return "NCHW", (0.0, 1.0)
+    check(policy["schema"] == 2)
+    rule = policy["model_input"]
+    check(set(rule) == {"layout", "channels", "dtype", "value_range"})
+    check(rule["layout"] in ("NCHW", "NHWC"))
+    check(rule["dtype"] == "<f4" and rule["channels"] == "RGB")
+    values = rule["value_range"]
+    check(type(values) is list and len(values) == 2)
+    check(all(type(x) in (int, Decimal) and math.isfinite(float(x)) for x in values))
+    lo, hi = map(float, values)
+    check(lo < hi)
+    return rule["layout"], (lo, hi)
+
+
+def check_metric_extent(name, d, pinned, layout):
     m = d["metrics"]
     shape = d["ref_shape"]
     check(len(shape) in (3, 4) and all(type(x) is int and 1 <= x <= 8192 for x in shape))
@@ -102,9 +121,10 @@ def check_metric_extent(name, d, pinned):
     extents = []
     if (not pinned or name != "model_input") and len(shape) == 3 and shape[2] == 3:
         extents.append((shape[1], shape[0]))
-    if (not pinned or name == "model_input") and shape[:2] == [1, 3] and len(shape) == 4:
+    expected = layout if name == "model_input" else "HWC"
+    if (not pinned or expected == "NCHW") and shape[:2] == [1, 3] and len(shape) == 4:
         extents.append((shape[3], shape[2]))
-    if not pinned and len(shape) == 4 and shape[0] == 1 and shape[3] == 3:
+    if (not pinned or expected == "NHWC") and len(shape) == 4 and shape[0] == 1 and shape[3] == 3:
         extents.append((shape[2], shape[1]))
     check(extents)
     pixels, k = m["different_pixels"], m["different_elements"]
@@ -120,7 +140,7 @@ def check_metric_extent(name, d, pinned):
         check(c < 3 and any(x < w and y < h for w, h in extents))
 
 
-def check_input_error(d, policy, pinned):
+def check_input_error(d, policy, pinned, limits):
     m = d["metrics"]
     n, k = math.prod(d["ref_shape"]), m["different_elements"]
     # Keep the original decimal tokens for identity checks. Reproduce the
@@ -133,9 +153,14 @@ def check_input_error(d, policy, pinned):
     if pinned:
         check(k == 0 or peak > atol)
     eps = sys.float_info.epsilon
-    ref_bound = 1.0
+    maximum = 2**128 - 2**104
+    ref_bound = min(max(map(abs, limits)), maximum)
     if "RANGE" in d["ref_codes"]:
-        ref_bound = 2**128 - 2**104 if "RANGE" in d["cand_codes"] else (1 + peak) * (1 + 4 * eps)
+        ref_bound = (
+            maximum
+            if "RANGE" in d["cand_codes"]
+            else min(maximum, (ref_bound + peak) * (1 + 4 * eps))
+        )
     limit = atol + rtol * ref_bound
     check(k > 0 or peak <= limit)
     # k differences, n-k within tolerance, and at least one peak.
@@ -146,6 +171,7 @@ def check_input_error(d, policy, pinned):
 
 
 def check_shared_facts(case, policy):
+    layout, limits = input_contract(policy)
     for side in ("ref", "cand"):
         for code in ("SOURCE_MISMATCH", "CASE_SET"):
             found = [code in case["stages"][k][side + "_codes"] for k in STAGES]
@@ -166,15 +192,15 @@ def check_shared_facts(case, policy):
         if metrics is not None:
             same(d["ref_shape"], d["cand_shape"])
             pinned = "ABI" not in left or "ABI" not in right
-            check_metric_extent(name, d, pinned)
+            check_metric_extent(name, d, pinned, layout)
             peak = metrics["max_abs"]
             if pinned:
                 if name != "model_input":
                     check(peak <= 255 and int(peak) == peak)
                 elif "RANGE" not in left | right:
-                    check(peak <= 1)
+                    check(float(peak) <= limits[1] - limits[0])
             if name == "model_input":
-                check_input_error(d, policy, pinned)
+                check_input_error(d, policy, pinned, limits)
             if metrics["max_abs"] == 0:
                 check(("RANGE" in left) == ("RANGE" in right))
                 check(metrics["different_elements"] == metrics["different_pixels"] == 0)
@@ -492,6 +518,92 @@ def check_stage(checks, d, audit):
         same(checks["contract"][side], [c for c in codes if c in DIFFERENCES and c != "VALUE"])
 
 
+def check_input_documents(report, evidence):
+    """Bind original spellings and compare the actual suite rows before sorting."""
+    docs = evidence["input_documents"]
+    check(type(docs) is dict and set(docs) == {"suite_base64", "policy_base64"})
+
+    def original(name):
+        text = docs[name + "_base64"]
+        check(type(text) is str and 0 < len(text) <= LIMIT)
+        data = base64.b64decode(text, validate=True)
+        check(base64.b64encode(data).decode("ascii") == text)
+        same(hashlib.sha256(data).hexdigest(), report[name + "_sha256"])
+        return parse(data)
+
+    policy = original("policy")
+    # The hashed original can spell a binary64 endpoint as a large
+    # integer (e.g. 10000000000000000). Compare its exact decimal
+    # value to the writer's 1e16, without relaxing browser-copy checks.
+    check(type(policy) is dict)
+    model = policy.get("model_input")
+    if model is not None:
+        check(type(model) is dict)
+        values = model["value_range"]
+        check(type(values) is list)
+        model["value_range"] = [Decimal(x) if type(x) is int else x for x in values]
+    same(policy, report["policy"])
+    suite = original("suite")
+    check(type(suite) is dict and set(suite) == {"schema", "kind", "suite_id", "cases"})
+    check(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", suite["suite_id"]))
+    same(suite["kind"], report["scope"])
+    same(suite["schema"], 1)
+    check(type(suite["cases"]) is list and 1 <= len(suite["cases"]) == len(report["cases"]) <= 1000)
+    seen = set()
+    for i, (row, case) in enumerate(zip(evidence["cases"], report["cases"], strict=True)):
+        pos = row["suite"]
+        check(type(pos) is int and 0 <= pos < len(suite["cases"]) and pos not in seen)
+        seen.add(pos)
+        sample = suite["cases"][pos]
+        check(type(sample) is dict and set(sample) == {"id", "source_sha256", "wh"})
+        check(re.fullmatch(r"[0-9a-f]{64}", sample["source_sha256"]))
+        same(sample["id"], case["id"])
+        same(sample["wh"], row["source_wh"])
+        if "originals" in report:
+            observed = report["originals"]["cases"][i]
+            digest = observed["sha256"]
+            same(
+                observed["suite_match"],
+                None if digest is None else digest == sample["source_sha256"],
+            )
+        if evidence["current"]["mode"] == "LIVE_PAIR":
+            for side in ("ref", "cand"):
+                capture = evidence["current"]["sources"][side]["identity"]["cases"][i]
+                same(capture["source_sha256"], sample["source_sha256"])
+
+
+def check_evidence_binding(root, report, digest, attachment_digest):
+    """Check the supplemental identities. Use inspect --json=2 to verify all stage facts."""
+    review, _ = load(root / "review.json")
+    same(review["format"], "pixelaudit.review/1")
+    evidence, packet = load(root / "evidence.json")
+    same(review["evidence_sha256"], packet)
+    same(evidence["format"], "pixelaudit.evidence/2")
+    same(evidence["engine_version"], report["engine_version"])
+    check_input_documents(report, evidence)
+    current = evidence["current"]
+    for obj in (review, current):
+        same(obj["report_sha256"], digest)
+        same(obj["attachments_sha256"], attachment_digest)
+    for obj, field, name in (
+        (current, "explain_sha256", "explain.json"),
+        (evidence, "changes_sha256", "changes.json"),
+    ):
+        path = root / name
+        pin = hashlib.sha256(read(path)).hexdigest() if os.path.lexists(path) else None
+        same(obj[field], pin)
+        same(review.get(field), pin)
+    sources = current["sources"]
+    for field in ("suite_sha256", "policy_sha256"):
+        same(sources[field], report[field])
+    for key in ("ref", "cand"):
+        same(sources[key]["run_sha256"], report[key + "_sha256"])
+        same(sources[key]["run_id"], report[key + "_id"])
+    for i, (row, case) in enumerate(zip(evidence["cases"], report["cases"], strict=True), 1):
+        same(row["id"], case["id"])
+        same(row["sample"], i)
+
+
 def verify(brief_path, root, previous=None):
     brief, _ = load(brief_path)
     same(brief["format"], "pixelaudit.agent/1")
@@ -515,6 +627,8 @@ def verify(brief_path, root, previous=None):
     same(audit["format"], "pixelaudit.attachments/1")
     same(audit["report_sha256"], digest)
     same(brief["attachments"], audit["summary"])
+    if report["policy"]["schema"] == 2:
+        check_evidence_binding(root, report, digest, sha)
     analysis, _ = load(root / "analysis.json")
     same(analysis["report_sha256"], digest)
     same(analysis["summary"], brief["summary"])

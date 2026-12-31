@@ -35,12 +35,19 @@ fn precision_bounds(
     r: &Report,
     original: f64,
     max: f64,
-    normalized: bool,
+    d: &StageResult,
 ) -> bool {
-    // Round-to-nearest changes a normalized FP32 reference by <= 2^-12.
-    // For the largest finite binary16 bin, half an ULP is 16. The reverse
-    // triangle inequality applies also when the maximizing scalar moves.
-    let bound = if normalized { 1. / 4096. } else { 16. };
+    // A successful binary16 trial contains no overflow. For a reference
+    // in range, bound the rounding by half an ULP in the largest possible
+    // bin. At powers of two the upper endpoint itself rounds exactly.
+    let magnitude = if d.ref_codes.contains(&Code::Range) {
+        65_520.
+    } else {
+        r.policy.input().max_magnitude().min(65_520.)
+    };
+    let bits = (magnitude as f32).to_bits().saturating_sub(1);
+    let exponent = ((bits >> 23) as i32 - 127).max(-14);
+    let bound = 2.0_f64.powi(exponent - 11);
     let allowance = 2. * f64::EPSILON * original.max(max);
     if (max - original).abs() > bound + allowance {
         return false;
@@ -59,8 +66,7 @@ fn precision_bounds(
     }
     // With relative tolerance, a maximum absolute error can lie inside its
     // own band. Only force it to exceed when it exceeds every possible band.
-    let peak_exceeds = max > r.policy.atol
-        && (r.policy.rtol == 0. || normalized && max > r.policy.atol + r.policy.rtol);
+    let peak_exceeds = max > r.policy.atol + r.policy.rtol * magnitude;
     if diff == 0 {
         return !peak_exceeds;
     }
@@ -104,8 +110,18 @@ fn fp16(v: &Value, c: &CaseResult, files: &Value, r: &Report) -> bool {
         return false;
     };
     if v["status"] == "UNAVAILABLE" {
-        return d.ref_codes.contains(&Code::Range) && v == &explain::no_fp16("OVERFLOW");
+        return (d.ref_codes.contains(&Code::Range) || r.policy.input().max_magnitude() >= 65_520.)
+            && v == &explain::no_fp16("OVERFLOW");
     }
+    // Rounding can move an endpoint outside a narrow policy interval.
+    // Monotonic rounding of the two endpoints bounds the possible trial
+    // residual even when the original maximum was attained elsewhere.
+    let [lo, hi] = r.policy.input().value_range;
+    let rounded = |v: f64| {
+        let last = 65_520_f32.next_down();
+        f64::from(explain::binary16((v as f32).clamp(-last, last)).unwrap())
+    };
+    let max_residual = (hi - rounded(lo)).abs().max((lo - rounded(hi)).abs());
     let wh = r.policy.target_wh;
     let n = (wh[0] * wh[1] * 3) as u64;
     let (Some(converted), Some(unequal), Some(diff), Some(max)) = (
@@ -150,7 +166,7 @@ fn fp16(v: &Value, c: &CaseResult, files: &Value, r: &Report) -> bool {
         && (unequal != 1 || v["first_unequal_at_xyc"] == v["max_at_xyc"])
         && (unequal != diff || v["first_unequal_at_xyc"] == v["first_at_xyc"])
         && (r.policy.atol != 0. || r.policy.rtol != 0. || diff == unequal)
-        && (d.codes.contains(&Code::Range) || max <= 1.)
+        && (d.codes.contains(&Code::Range) || max <= max_residual)
         && max >= 0.
         && (max == 0.) == (unequal == 0)
         && (diff == 0 || max > r.policy.atol)
@@ -164,14 +180,7 @@ fn fp16(v: &Value, c: &CaseResult, files: &Value, r: &Report) -> bool {
         && coord(&v["max_at_xyc"], unequal > 0, [0, 0], wh)
         && coord(&v["first_unequal_at_xyc"], unequal > 0, [0, 0], wh)
         && coord(&v["first_at_xyc"], diff > 0, [0, 0], wh)
-        && precision_bounds(
-            v,
-            wh,
-            r,
-            m.max_abs,
-            max,
-            !d.ref_codes.contains(&Code::Range),
-        )
+        && precision_bounds(v, wh, r, m.max_abs, max, d)
 }
 fn colour(v: &Value) -> bool {
     v.is_null() || serde_json::from_value::<[u8; 3]>(v.clone()).is_ok()
@@ -376,7 +385,13 @@ pub fn valid(doc: &Value, r: &Report, hash: &str, attachments: &Value) -> bool {
         && r.cases.iter().enumerate().all(|(i, c)| {
             let row = &doc["cases"][i];
             let files = &attachments["cases"][i]["stages"];
-            closed(row, &["sample", "fp16", "padding"])
+            let structure = if let Some(aligned) = row.get("layout_trial") {
+                closed(row, &["sample", "fp16", "padding", "layout_trial"])
+                    && diagnostics::layout::valid(aligned, &c.stages.model_input, &r.policy)
+            } else {
+                closed(row, &["sample", "fp16", "padding"])
+            };
+            structure
                 && fp16(&row["fp16"], c, &files[Stage::ModelInput.name()], r)
                 && padding(&row["padding"], c, &files[Stage::Letterbox.name()], r)
         })

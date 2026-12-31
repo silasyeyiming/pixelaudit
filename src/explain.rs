@@ -151,7 +151,7 @@ pub fn no_fp16(reason: &str) -> Value {
 /// IEEE binary32 → binary16 → binary32, nearest with ties to even.
 /// All finite halves are exactly representable as binary32. 65520 is the
 /// tie between 65504 and the next power of two, which overflows binary16.
-fn binary16(x: f32) -> Option<f32> {
+pub(crate) fn binary16(x: f32) -> Option<f32> {
     if !x.is_finite() || x.abs() >= 65_520. {
         return None;
     }

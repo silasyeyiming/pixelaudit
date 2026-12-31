@@ -539,6 +539,9 @@ pub struct Pair {
     /// 采集后输出脱敏的批次分组摘要，省略 HTML
     #[arg(long, conflicts_with_all = ["answer", "preview"])]
     pub summary: bool,
+    /// --json=2 同一份现场证据的脱敏分组结果
+    #[arg(long, require_equals=true, conflicts_with_all=["summary","answer","preview"], value_parser=clap::value_parser!(u8).range(2..=2))]
+    pub json: Option<u8>,
     #[arg(skip)]
     pub confirmed: Option<[String; 2]>,
     #[arg(long)]
@@ -597,7 +600,7 @@ impl Pair {
             &capacity,
             mode,
         )?;
-        let quiet = self.answer.is_some() || self.summary;
+        let quiet = self.answer.is_some() || self.summary || self.json.is_some();
         if !quiet {
             if !self.full {
                 eprintln!(
@@ -691,7 +694,7 @@ impl Pair {
             batch: None,
             originals: None,
             out: root.path().join("report"),
-            json: false,
+            json: self.json.map(Some),
             agent: false,
             explain: false,
             sample: None,

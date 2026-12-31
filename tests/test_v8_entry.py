@@ -42,7 +42,7 @@ def test_start_is_offline_and_shares_the_checked_commands(tmp_path, lang):
         assert route["command"] in page
         for value in route[lang].values():
             assert value in page
-    assert "0.1.1" in page and "alpha." not in page
+    assert "0.2.0" in page and "alpha." not in page
 
 
 def test_distributable_examples_recreate_without_writes_to_existing_files(tmp_path):

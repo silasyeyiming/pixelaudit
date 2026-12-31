@@ -43,3 +43,21 @@
     const read = (side, p, c) => values[3 * n * side + (layout === "NCHW" ? c * n + p : 3 * p + c)];
     return { dtype, wh, channels, w, h, n, values, read };
   }
+
+  // policy.schema and report.schema have distinct meanings. The latter
+  // only signals an originals audit and must never select a numeric range.
+  const legacyInput = {dtype: "<f4", layout: "NCHW", channels: "RGB", value_range: [0, 1]};
+  const inputRule = (r) => r.policy?.schema === 2 ? r.policy.model_input : legacyInput;
+  const interval = (limits) => "[" + limits.join(",") + "]";
+  function displayByte(value, lo, hi) {
+    if (lo === hi) return 128;
+    if (value <= lo) return 0;
+    if (value >= hi) return 255;
+    // Even finite policy endpoints can have an infinite difference, or
+    // a span so small that precomputing a gain overflows.
+    const distance = hi - lo;
+    const ratio = Number.isFinite(distance)
+      ? (value - lo) / distance
+      : (value / 2 - lo / 2) / (hi / 2 - lo / 2);
+    return 255 * ratio;
+  }

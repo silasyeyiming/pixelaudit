@@ -5,7 +5,8 @@
   "properties": {
     "schema": {
       "enum": [
-        1
+        1,
+        2
       ]
     },
     "policy_id": {
@@ -37,6 +38,39 @@
       "type": "number",
       "minimum": 0,
       "maximum": 1
+    },
+    "model_input": {
+      "type": "object",
+      "properties": {
+        "dtype": {
+          "const": "<f4"
+        },
+        "layout": {
+          "enum": [
+            "NCHW",
+            "NHWC"
+          ]
+        },
+        "channels": {
+          "const": "RGB"
+        },
+        "value_range": {
+          "description": "Inclusive [lower, upper]. The engine also checks finite endpoints and lower < upper.",
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "dtype",
+        "layout",
+        "channels",
+        "value_range"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -47,5 +81,24 @@
     "atol",
     "rtol"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "schema": {
+        "const": 2
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "model_input"
+    ]
+  },
+  "else": {
+    "not": {
+      "required": [
+        "model_input"
+      ]
+    }
+  }
 }

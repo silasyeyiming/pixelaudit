@@ -266,13 +266,17 @@ fn validate_observed_extents(d: &StageResult, left: Wh, right: Wh) -> Result<()>
     Ok(())
 }
 pub(crate) fn input_error_bound(d: &StageResult, m: &Metrics, p: &Policy) -> f64 {
+    input_tolerance_bound(d, m.max_abs, p)
+}
+pub(crate) fn input_tolerance_bound(d: &StageResult, peak: f64, p: &Policy) -> f64 {
     // Tolerance uses the reference only. Even with RANGE on the candidate
-    // the reference stays in [0,1]. Conversely |R| <= |C| + max_abs holds
+    // the reference stays in the declared range. Conversely |R| <= |C| + max_abs
     // when only R is out of range. Allow rounding of the f64 difference.
+    let bound = p.input().max_magnitude();
     let ref_bound = if !d.ref_codes.contains(&Code::Range) {
-        1.
+        bound
     } else if !d.cand_codes.contains(&Code::Range) {
-        (1. + m.max_abs) * (1. + 4. * f64::EPSILON)
+        ((bound + peak) * (1. + 4. * f64::EPSILON)).min(f64::from(f32::MAX))
     } else {
         f64::from(f32::MAX)
     };
@@ -323,15 +327,14 @@ pub(crate) fn valid_byte_metrics(m: &Metrics, [w, h]: Wh) -> bool {
 // may be just a channel conflict. It never exempts a side from SHAPE.
 fn validate_dimensions(
     d: &StageResult,
-    stage: Stage,
+    input: Option<ModelInput>,
     target: Option<Wh>,
     observed: Option<[Wh; 2]>,
 ) -> Result<()> {
     let (Some(a), Some(b)) = (&d.ref_shape, &d.cand_shape) else {
         return baseline(false);
     };
-    let model = stage == Stage::ModelInput;
-    let required = if model { Layout::Nchw } else { Layout::Hwc };
+    let required = input.map_or(Layout::Hwc, |v| v.layout);
     let possible = |layout: Layout, i: usize| {
         let (shape, codes) = if i == 0 {
             (a, &d.ref_codes)
@@ -354,7 +357,7 @@ fn validate_dimensions(
             if codes.contains(&Code::Range) || codes.contains(&Code::Nonfinite) {
                 Some(Dtype::F32)
             } else if !codes.contains(&Code::Abi) {
-                Some(if model { Dtype::F32 } else { Dtype::U8 })
+                Some(input.map_or(Dtype::U8, |v| v.dtype))
             } else {
                 None
             }
@@ -372,8 +375,8 @@ fn validate_dimensions(
         }));
     };
     let pinned = !d.ref_codes.contains(&Code::Abi) || !d.cand_codes.contains(&Code::Abi);
-    let byte_only = if model {
-        !d.codes.contains(&Code::Range) && m.max_abs > 1.
+    let byte_only = if let Some(rule) = input {
+        !d.codes.contains(&Code::Range) && m.max_abs > rule.max_span()
     } else {
         pinned
     };
@@ -397,7 +400,7 @@ impl CaseResult {
     pub(crate) fn validate_source_wh(&self, wh: Wh) -> Result<()> {
         let d = &self.stages.decoded;
         if matches!(d.status, Status::Pass | Status::Diff) {
-            validate_dimensions(d, Stage::Decoded, Some(wh), None)?;
+            validate_dimensions(d, None, Some(wh), None)?;
         }
         Ok(())
     }
@@ -491,14 +494,12 @@ fn validate_stage(d: &StageResult, stage: Stage, p: &Policy) -> Result<()> {
         )?;
         if stage == Stage::ModelInput {
             if d.codes.contains(&Code::Range) {
-                // One in-range side bounds the absolute error to MAX + 1
-                // (indistinguishable from MAX at f64 precision).
                 if !same_side_fact(Code::Range) {
-                    baseline(m.max_abs <= f64::from(f32::MAX))?;
+                    baseline(m.max_abs <= f64::from(f32::MAX) + p.input().max_magnitude())?;
                 }
                 baseline(m.different_elements == 0 || m.max_abs > p.atol)?;
             } else if pinned {
-                baseline(m.max_abs <= 1.)?;
+                baseline(m.max_abs <= p.input().max_span())?;
             }
             validate_input_error(d, m, p, pixels * 3)?;
         }
@@ -510,7 +511,12 @@ fn validate_stage(d: &StageResult, stage: Stage, p: &Policy) -> Result<()> {
     } else {
         baseline(a != b || abi || d.codes.contains(&Code::Nonfinite))?;
     }
-    validate_dimensions(d, stage, target, None)
+    validate_dimensions(
+        d,
+        (stage == Stage::ModelInput).then(|| p.input()),
+        target,
+        None,
+    )
 }
 impl Report {
     /// A report is untrusted even if it passed a structural schema validator.
@@ -630,12 +636,7 @@ impl Report {
         baseline(
             self.engine_version == ENGINE
                 && self.mode == p.mode
-                && p.schema == 1
-                && valid_wh(p.target_wh)
-                && token(&p.policy_id, 64)
-                && [p.atol, p.rtol]
-                    .into_iter()
-                    .all(|x| (0.0..=1.0).contains(&x))
+                && p.valid_rules()
                 && token(&self.ref_id, 64)
                 && token(&self.cand_id, 64)
                 && self.ref_id != self.cand_id
@@ -774,12 +775,7 @@ impl Report {
                         && (l.resized_wh != r.resized_wh || l.pad_ltrb != r.pad_ltrb)
                             == lb.codes.contains(&Code::Geometry),
                 )?;
-                validate_dimensions(
-                    lb,
-                    Stage::Letterbox,
-                    Some(p.target_wh),
-                    Some([l.canvas(), r.canvas()]),
-                )?;
+                validate_dimensions(lb, None, Some(p.target_wh), Some([l.canvas(), r.canvas()]))?;
                 validate_observed_extents(&c.stages.resized, l.resized_wh, r.resized_wh)?;
             }
         }

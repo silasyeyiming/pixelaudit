@@ -1,0 +1,1 @@
+{"checks":{"build":"NOT_VERIFIED","history":"UNVERIFIED"},"command":"inspect","decision":"HOLD","error":{"can_continue":false,"code":"EXPECT_MISMATCH","object":"review.json","reason":"EXPECT_MISMATCH"},"exit_code":2,"format":"pixelaudit.json/2","next_step":"独立摘要与 review.json 不符，暂停使用并向交付人核实。","operation_status":"ERROR","read_status":"ERROR","redacted":true,"status":"ERROR"}

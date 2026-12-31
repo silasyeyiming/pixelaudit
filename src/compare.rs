@@ -217,7 +217,7 @@ impl<'a> Record<'a> {
             }
         };
         if !skip {
-            if !m.abi(key) {
+            if !m.abi(key, policy) {
                 codes.push(Code::Abi);
             }
             let target = match key {
@@ -294,11 +294,7 @@ impl Pair<'_> {
             // Side::load has already charged the actual file lengths. Reuse
             // this read to verify the header, payload, digest and dimensions.
             // A channel-order mismatch remains an independently reportable ABI issue.
-            let dtype = if key == Stage::ModelInput {
-                Dtype::F32
-            } else {
-                Dtype::U8
-            };
+            let dtype = self.policy.abi(key).0;
             require(
                 a.as_ref().is_some_and(|x| x.dtype == dtype)
                     && b.as_ref().is_some_and(|x| x.dtype == dtype)
@@ -354,10 +350,12 @@ impl Pair<'_> {
                 }
             } else {
                 if let Some(a) = &a {
-                    d.ref_codes.extend(metrics::facts(a, Some(key)));
+                    d.ref_codes
+                        .extend(metrics::facts(a, self.policy.range(key)));
                 }
                 if let Some(b) = &b {
-                    d.cand_codes.extend(metrics::facts(b, Some(key)));
+                    d.cand_codes
+                        .extend(metrics::facts(b, self.policy.range(key)));
                 }
             }
         }
@@ -411,6 +409,15 @@ pub struct Options<'a> {
     pub confirmed_run: Option<&'a str>,
 }
 
+// Parse, hash and retain the exact same read. Reopening either path when
+// writing the archive could attest to different inputs than those measured.
+fn read_contract<T: serde::de::DeserializeOwned + serde::Serialize>(
+    path: &Path,
+) -> Result<(T, String, Vec<u8>)> {
+    let bytes = storage::bounded(storage::open_file(path)?, MAX_JSON)?;
+    Ok((storage::parse(&bytes)?, storage::sha(&bytes), bytes))
+}
+
 pub fn compare(
     suite_path: &Path,
     policy_path: &Path,
@@ -429,8 +436,8 @@ pub fn compare(
         mut locations,
         confirmed_run,
     } = options;
-    let (mut suite, suite_sha256) =
-        storage::read_json::<Suite>(suite_path).map_err(|e| e.object("--suite"))?;
+    let (mut suite, suite_sha256, suite_bytes) =
+        read_contract::<Suite>(suite_path).map_err(|e| e.object("--suite"))?;
     approved(confirmed, 0, &suite_sha256)?;
     suite.validate().map_err(|e| e.object("--suite"))?;
     if sample.is_some_and(|n| !(1..=suite.cases.len()).contains(&n)) {
@@ -452,8 +459,11 @@ pub fn compare(
             .collect();
     }
     suite.cases.sort_by(|a, b| a.id.cmp(&b.id));
-    let (policy, policy_sha256) =
-        storage::read_json::<Policy>(policy_path).map_err(|e| e.object("--policy"))?;
+    let (policy, policy_sha256, policy_bytes) =
+        read_contract::<Policy>(policy_path).map_err(|e| e.object("--policy"))?;
+    if let Some(map) = locations.as_mut() {
+        map.inputs = Some([suite_bytes, policy_bytes]);
+    }
     approved(confirmed, 1, &policy_sha256)?;
     let prove_capacity = policy
         .needs_capacity_proof(&suite)

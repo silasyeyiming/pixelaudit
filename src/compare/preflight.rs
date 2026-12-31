@@ -75,7 +75,7 @@ fn inspect(side: &Side, other: &Side, suite: &Suite, policy: &Policy) -> Value {
             {
                 continue;
             }
-            if !meta.abi(stage) {
+            if !meta.abi(stage, policy) {
                 problems.add(n, Some(stage), Code::Abi, Some(meta));
             }
             let extent = match stage {
@@ -86,7 +86,7 @@ fn inspect(side: &Side, other: &Side, suite: &Suite, policy: &Policy) -> Value {
             if extent.is_some_and(|wh| wh != array.wh) {
                 problems.add(n, Some(stage), Code::Shape, Some(meta));
             }
-            for code in metrics::facts(&array, Some(stage)) {
+            for code in metrics::facts(&array, policy.range(stage)) {
                 problems.add(n, Some(stage), code, Some(meta));
             }
         }
@@ -131,9 +131,12 @@ pub(crate) fn records(paths: [&Path; 4], originals: Option<&Path>) -> Result<Val
     let ready = invalid.unwrap_or_default() == 0
         && left["finding_count"] == 0
         && right["finding_count"] == 0;
-    Ok(
-        json!({"suite_sha256":suite_hash,"policy_sha256":policy_hash,"samples":suite.cases.len(),
+    let mut doc = json!({"suite_sha256":suite_hash,"policy_sha256":policy_hash,"samples":suite.cases.len(),
         "mode":policy.mode,"target_wh":policy.target_wh,"original_issues":invalid,
-        "capacity_requires_actual_sizes":proof,"ref":left,"cand":right,"ready":ready}),
-    )
+        "capacity_requires_actual_sizes":proof,"ref":left,"cand":right,"ready":ready});
+    if policy.schema > 1 {
+        doc["policy_schema"] = json!(policy.schema);
+        doc["model_input"] = json!(policy.input());
+    }
+    Ok(doc)
 }

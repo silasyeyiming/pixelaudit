@@ -599,7 +599,7 @@ fn arrays() -> Result<Option<Command>> {
                     rtol,
                     preview: Preview::None,
                     preview_budget_mib: None,
-                    json: false,
+                    json: None,
                     agent: false,
                     explain: true,
                     confirmed: Some([left.preview.digest, right.preview.digest]),
@@ -922,7 +922,7 @@ fn preview_records(
         candidate: manual.then_some(candidate),
         originals: None,
         out,
-        json: false,
+        json: None,
         agent: false,
         explain: true,
         no_html: false,
@@ -978,6 +978,7 @@ fn inspect(with_pin: bool) -> Result<Option<Command>> {
         return Ok(None);
     };
     let mut query = Inspect {
+        json: None,
         summary: false,
         cursor: None,
         dir,

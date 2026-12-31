@@ -46,8 +46,9 @@ pub struct Ci {
     out: PathBuf,
     #[arg(long)]
     no_html: bool,
-    #[arg(long)]
-    json: bool,
+    /// --json=2 查询脱敏证据。裸 --json 保持原输出
+    #[arg(long, num_args=0..=1, require_equals=true, value_parser=clap::value_parser!(u8).range(2..=2))]
+    json: Option<Option<u8>>,
     /// --answer=3 只输出脱敏的本次构建摘要或结构化错误。完整报告和构建凭据留在新目录
     #[arg(long, require_equals = true, value_parser = answer_version, conflicts_with = "json")]
     pub answer: Option<AnswerVersion>,
@@ -284,6 +285,9 @@ impl Ci {
         let (policy, policy_sha256) =
             storage::read_json::<Policy>(&self.policy).map_err(|e| e.object("--policy"))?;
         policy.validate(&spec).map_err(|e| e.object("--policy"))?;
+        if policy.schema > 1 && (self.answer.is_some() || self.json == Some(None)) {
+            return Err(crate::machine::unsupported());
+        }
         let ref_sha256 = capture::fingerprint(&self.reference.join("run.json"))
             .map_err(|e| e.object("--ref"))?;
         // The destination check resolves the image directory too. Preserve
@@ -327,7 +331,7 @@ impl Ci {
                 Ok(crate::history::Request::VerifiedBuild(Box::new(old)))
             })
             .transpose()?;
-        if self.answer.is_some() {
+        if self.answer.is_some() || self.json == Some(Some(2)) {
             self.source.quiet();
         }
         let capture = capture::run(
@@ -338,7 +342,7 @@ impl Ci {
             Some((job, &self.program_sha256)),
         )
         .map_err(|e| {
-            if self.answer.is_some() {
+            if self.answer.is_some() || self.json == Some(Some(2)) {
                 e.capture("cand")
             } else {
                 e

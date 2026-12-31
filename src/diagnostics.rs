@@ -1,15 +1,17 @@
 //! Optional read-only hypotheses. Each observation borrows the exact validated
 //! arrays only after the official stage result is final. Never reopen evidence,
 //! retain image data, infer geometry from pixels or feed a trial into a verdict.
+pub(crate) mod layout;
 use crate::{
     error::{Code, Result, require},
     explain,
-    format::{Dtype, Evidence, Geometry, MAX_JSON, Policy, Stage},
+    format::{Channels, Dtype, Evidence, Geometry, MAX_JSON, Policy, Stage, Trace},
     npy::Array,
     quick::Quick,
     report::{Report, StageResult},
     storage,
 };
+pub use layout::layout_trial;
 use serde_json::{Value, json};
 
 pub const FORMAT: &str = "pixelaudit.explain/1";
@@ -105,6 +107,7 @@ pub struct Trials {
     pub doc: Option<Value>,
     pub digest: Option<String>,
     pub guided: bool,
+    paired_rgb: bool,
 }
 
 fn encode(doc: &Value) -> Result<Vec<u8>> {
@@ -119,8 +122,12 @@ impl Trials {
         self.rows = enabled.then(Vec::new);
         self.guided = guided;
     }
-    pub fn begin(&mut self) {
+    pub fn begin(&mut self, records: [Option<&Trace>; 2]) {
         if let Some(rows) = &mut self.rows {
+            self.paired_rgb = records.into_iter().all(|r| {
+                r.and_then(|v| v.stages.model_input.as_ref())
+                    .is_some_and(|m| m.channels == Channels::Rgb)
+            });
             rows.push(json!({"sample":rows.len()+1}));
         }
     }
@@ -132,6 +139,16 @@ impl Trials {
                 _ => return,
             };
             row[field] = stage.evaluate();
+            let p = stage.policy;
+            if self.paired_rgb
+                && stage.stage == Stage::ModelInput
+                && layout::possible(stage.result, p)
+                && let [Some(a), Some(b)] = stage.arrays
+                && a.wh == p.target_wh
+                && let Some(trial) = layout_trial(a, b, p.atol, p.rtol)
+            {
+                row["layout_trial"] = trial;
+            }
         }
     }
     pub fn finish(&mut self, r: &Report, report: &[u8]) -> Result<Option<Vec<u8>>> {
@@ -178,9 +195,12 @@ pub fn quick(q: &Quick, report: &[u8], a: &Array, b: &Array) -> Result<QuickTria
     let (atol, rtol) = q.effective_tolerances();
     let trial = precision(&q.result, [Some(a), Some(b)], atol, rtol);
     let hash = storage::sha(report);
-    let document = json!({"format":FORMAT, "scope":"arrays", "report_sha256":hash,
+    let mut document = json!({"format":FORMAT, "scope":"arrays", "report_sha256":hash,
         "ref_sha256":q.ref_sha256,"cand_sha256":q.cand_sha256,
         "atol":atol, "rtol":rtol, "fp16":trial, "note":ARRAY_NOTE});
+    if let Some(aligned) = layout_trial(a, b, atol, rtol) {
+        document["layout_trial"] = aligned;
+    }
     let data = encode(&document)?;
     let patch = json!({"explain_sha256":storage::sha(&data),"report_sha256":hash,
         "explain_note":ARRAY_NOTE,"explain":{"fp16":trial}});

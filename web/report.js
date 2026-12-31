@@ -126,7 +126,11 @@ function handoffJson(data) {
   const stageRow = (c) => view.stageRows?.get(sampleOf(c));
   const handoff = (c) => view.bySample.get(sampleOf(c));
   const checksOf = (c) => handoff(c).cases[0].checks;
-  const rgbaName = (x) => (x === "|u1" ? "uint8" : "float32");
+  const rgbaName = (x) => ({"|u1": "uint8", "<f4": "float32"})[x] || L("未知", "Unknown");
+  function policyLabel(r) {
+    const p = inputRule(r);
+    return [rgbaName(p.dtype), p.layout, p.channels, interval(p.value_range)].join(" · ");
+  }
   const keys = () => (quick ? ["model_input"] : keyOrder);
   const initialStage = (c) =>
     isDemo ? "model_input" : c.first_diff || keys().find((k) => c.stages[k].status === "INCOMPLETE") || "model_input";
@@ -430,6 +434,8 @@ function handoffJson(data) {
           (quick && r.ref_dtype === "|u1" && r.cand_dtype === "|u1" ? L("  ·  uint8 精确比较", "  ·  Exact uint8 comparison") : ""),
       ),
     );
+    if (!quick && r.policy.schema === 2)
+      meta.append(mono("policy/2 · " + policyLabel(r)));
     if (view.job) meta.append(mono(L("本次构建 · ", "Current build · ") + view.job.revision.slice(0, 12) + " · " + view.job.job_id));
     else if (!quick && r.scope === "captured") meta.append(dom("span", "", view.live ?
       L("现场记录 · 未验证本次构建", "Live capture · Build unverified") : L("仅核对快照 · 未验证本次构建", "Snapshots only · Build unverified")));
@@ -588,7 +594,7 @@ function handoffJson(data) {
       old && "SHA-256  " + view.agent.changes_sha256,
       "review.json  SHA-256  " + answer.review_sha256,
       L("从结果目录用可信同版程序查证。索引摘要请向独立来源核实。", "Verify the output directory with a trusted matching version. Check the index digest independently."),
-      "pixelaudit inspect . --summary --sample " + n + " --expect " + answer.review_sha256 +
+      "pixelaudit inspect . --json=2 --sample " + n + " --expect " + answer.review_sha256 +
         (old ? " --previous previous.json" : ""),
     ].filter(Boolean).join("\n");
   }
@@ -1012,7 +1018,7 @@ function handoffJson(data) {
         const r = s.rules[side], d = r.declared;
         const meta = d ? [rgbaName(d.dtype), d.layout, d.channels, coordinate(d.shape)].join(" · ") : L("未知", "Unknown");
         const fieldsLine = Object.entries({...fields, range: L("值域", "Range"), geometry: L("几何", "Geometry")})
-          .map(([field, label]) => dom("span", r[field], label + ruleText[r[field]]));
+          .map(([field, label]) => dom("span", r[field], label + L("", " ") + ruleText[r[field]]));
         detail.append(div("rule-line", dom("strong", "", sides[side] + "  " + sideRule(s, side)),
           L(" · 声明 ", " · Declared ") + meta, div("rule-fields", ...fieldsLine)));
       }
@@ -1178,7 +1184,7 @@ function handoffJson(data) {
     for (const [side, name] of Object.entries(sides)) {
       for (const code of check.contract[side]) {
         if (code === "ABI" && side !== "pair") {
-          const expected = k === "model_input" ? "float32 · NCHW · RGB" : "uint8 · HWC · BGR";
+          const expected = k === "model_input" ? policyLabel(report) : "uint8 · HWC · BGR";
           const meta = check.declared?.[side];
           const actual = meta
             ? [rgbaName(meta.dtype), meta.layout, meta.channels].join(" · ")
@@ -1440,11 +1446,31 @@ function handoffJson(data) {
           L("不能证明实际经过 FP16。请在疑似转换前后分别采集张量，核对类型与残差。", "cannot prove that FP16 was used. Capture tensors before and after the suspected conversion. Check types and residuals."),
     };
   }
+  function layoutTrial(t) {
+    return {
+      name: L("布局对齐 · 仅试算", "Layout alignment · Diagnostic only"),
+      result: t.ref_layout + " ↔ " + t.cand_layout + " · " + t.status,
+      stats: [
+        [L("对齐后不等标量", "Unequal after alignment"), t.nonzero_elements],
+        [L("对齐后超差标量", "Scalars over tolerance"), t.different_elements],
+        [L("对齐后超差像素", "Pixels over tolerance"), t.different_pixels],
+      ],
+      lines: [
+        dims(t.wh) + L(" · 最大绝对残差 ", " · Max absolute residual ") + t.max_abs +
+          (t.max_at_xyc ? " · " + coordinate(t.max_at_xyc) : ""),
+        L("对齐后首次超差 ", "First breach after alignment ") +
+          (t.first_over_xyc ? coordinate(t.first_over_xyc) : L("未见", "None")),
+      ],
+      next: L("仅按空间坐标试算。物理布局仍不一致，正式 ABI 判定不变。",
+        "Coordinate alignment is hypothetical. The physical ABI violation remains in force."),
+    };
+  }
   function trialReport(c, sample) {
     const data = view.explain;
     if (!data) return null;
     const item = quick ? data : view.trials.get(sample);
     const cards = [];
+    if (item.layout_trial) cards.push(layoutTrial(item.layout_trial));
     if (!quick) cards.push({ name: L("补边后 · 分区核对", "After padding · Regions"), ...paddingTrial(c, item.padding) });
     cards.push({ name: (quick ? L("数组", "Array") : L("最终输入", "Final input")) + L(" · FP16 往返", " · FP16 round trip"), ...halfTrial(c, item.fp16) });
     const scope =
@@ -2386,7 +2412,7 @@ function handoffJson(data) {
             L("，候选声明 ", ", candidate declares ") +
             describeDeclaration(c, key, "cand") +
             L("。本阶段要求 ", ". This stage requires ") +
-            (key === "model_input" ? L("float32 · NCHW · RGB。", "float32 · NCHW · RGB.") : L("uint8 · HWC · BGR。", "uint8 · HWC · BGR."));
+            (key === "model_input" ? policyLabel(report) : "uint8 · HWC · BGR") + L("。", ".");
         limit = L("即使数值接近，也不能自动转换为通过。", "Similar values cannot waive a rule violation.");
         next = L("确认 CPU 入口的物理排列和声明，用非对称彩色色卡复核。", "Check actual CPU layout and declarations with an asymmetric color chart.");
       } else if (code("SHAPE") && dims(d.ref_shape) === dims(d.cand_shape)) {
@@ -2417,7 +2443,7 @@ function handoffJson(data) {
         limit = L("无法对非有限值进行可靠误差排序。", "Nonfinite values preclude reliable error ranking.");
         next = L("逐段检查除数、类型转换和输入初始化。用有限值重新采集。", "Check divisors, casts and initialization. Recapture finite inputs.");
       } else if (code("RANGE")) {
-        seen = L("模型输入存在 [0, 1] 以外的值。", "Model input includes values outside [0, 1].");
+        seen = L("模型输入存在超出声明值域的值 ", "Model input exceeds the declared range ") + interval(inputRule(report).value_range) + L("。", ".");
         limit = L("超出值域本身无法说明是哪一步归一化引起。", "Range violations alone cannot identify the responsible normalization step.");
         next = L("核对实际送入的 dtype、缩放系数和偏移量，检查打包前后的值。", "Check the actual dtype, scale and offset. Inspect values before and after packing.");
       } else {
@@ -2585,6 +2611,11 @@ function handoffJson(data) {
     let low = 0,
       high = dtype === "|u1" ? 255 : 1,
       colorRange = dtype === "|u1" ? "0–255" : L("显示截取 [0,1]，读数保留原值", "Display clipped to [0,1]. Readouts keep original values");
+    if (!quick && active === "model_input" && report.policy.schema === 2 && dtype !== "|u1") {
+      [low, high] = inputRule(report).value_range;
+      colorRange = L("按策略值域 ", "Using policy range ") + interval([low, high]) +
+        L(" 统一映射，范围外仅截色。读数为原值", " for both sides. Only colors clip at the bounds. Readouts keep original values");
+    }
     if (quick && dtype === "<f4") {
       // Only finite, comparable arrays can reach the preview.
       let min = values[0],
@@ -2601,9 +2632,8 @@ function handoffJson(data) {
           L("两端共用显示范围 [", "Shared display range [") + range + "]" + (low === high ? L("，常数显示为中灰", ", constant values shown as gray") : "") + L("，读数保留原值", ", readouts keep original values");
       }
     }
-    const gain = high === low ? 0 : 255 / (high - low);
     const sourceRGB = (s, i, c) =>
-      gain ? (read(s, i, channels?.[s] === "BGR" ? 2 - c : c) - low) * gain : 128;
+      displayByte(read(s, i, channels?.[s] === "BGR" ? 2 - c : c), low, high);
     const raw = (s, i) => [0, 1, 2].map((c) => read(s, i, c));
     function mean(start, stride, len) {
       let total = 0;

@@ -91,6 +91,15 @@ fn trial(row: &Value) -> String {
     if row["final_input"] == "PASS" {
         return parts.join(" · ");
     }
+    if let Some(aligned) = trial.get("layout_trial") {
+        parts.push(format!(
+            "布局对齐试算 {}，不同 {}，超差 {}，峰 {}。不改变原接口判定",
+            text(&aligned["status"]),
+            aligned["nonzero_elements"],
+            aligned["different_elements"],
+            peak(aligned)
+        ));
+    }
     if fp["informative"] == true {
         parts.push(format!(
             "FP16 {} {}/{}，峰 {}",
@@ -153,6 +162,10 @@ pub fn render(
         doc["target_wh"], doc["atol"], doc["rtol"]
     )
     .unwrap();
+    if report.policy.schema == 2 {
+        let rule = serde_json::json!(report.policy.input());
+        writeln!(out, "输入规范为 `{}`。\n", rule).unwrap();
+    }
     let by_side = &doc["attachments"]["by_side"];
     out.push_str("## 逐例核查\n\n");
     for (key, label) in [("ref", "参考"), ("cand", "候选")] {
@@ -252,12 +265,30 @@ pub fn render(
     } else {
         ""
     };
-    writeln!(
-        out,
-        "`pixelaudit inspect .{previous} --expect SHA256 --all --agent`\n"
-    )
-    .unwrap();
-    out.push_str("确认 read_status=OK、integrity=MATCH、expectation=MATCH、brief_status=MATCH。复验另须 history=VERIFIED。缺字段请升级核验程序。退出码 1 或 2 可表示原批次有差异或缺证，不能据此认定读取失败。整目录含敏感明细，仅供授权交接。\n\n");
+    if report.policy.schema == 2 {
+        writeln!(
+            out,
+            "`pixelaudit inspect .{previous} --expect SHA256 --all --json=2`\n"
+        )
+        .unwrap();
+        out.push_str("确认 operation_status=OK、read_status=OK、checks.archive=VERIFIED、expectation=MATCH、brief_status=MATCH。");
+        if !previous.is_empty() {
+            writeln!(
+                out,
+                "复验另须 checks.history={}。",
+                text(&evidence["history"]["mode"])
+            )
+            .unwrap();
+        }
+        out.push_str("缺字段请升级核验程序。退出码 1 或 2 可表示原批次有差异或缺证，不能据此认定读取失败。整目录含敏感明细，仅供授权交接。\n\n");
+    } else {
+        writeln!(
+            out,
+            "`pixelaudit inspect .{previous} --expect SHA256 --all --agent`\n"
+        )
+        .unwrap();
+        out.push_str("确认 read_status=OK、integrity=MATCH、expectation=MATCH、brief_status=MATCH。复验另须 history=VERIFIED。缺字段请升级核验程序。退出码 1 或 2 可表示原批次有差异或缺证，不能据此认定读取失败。整目录含敏感明细，仅供授权交接。\n\n");
+    }
     for (label, key) in [
         ("套件", "suite"),
         ("策略", "policy"),
@@ -284,6 +315,7 @@ pub fn render(
 
 pub fn finish(out: &Output, review: &[u8], history: bool, code: u8) -> Result<String> {
     let check = Inspect {
+        json: None,
         summary: false,
         cursor: None,
         answer: None,

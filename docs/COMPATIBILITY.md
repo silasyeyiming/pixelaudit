@@ -2,6 +2,10 @@
 
 [English start](../README.md) · [中文入口](../README.zh-CN.md) · [Scope](BOUNDARIES.md) · [详细用法](USAGE.md)
 
+**New integrations** use [`--json=2`](JSON.md). Each query projects the verified measurements, policy and evidence gaps. Earlier outputs below are for compatibility with existing scripts. An unsupported input contract returns an error and tells the caller to use the current query. `--handoff` still creates a directory.
+
+新接入统一使用 [`--json=2`](JSON.md)。下表供已有脚本迁移。裸 `--json` 仍返回原有数据，裸 `--answer` 仍指旧版短答。旧出口无法完整表达新规则时返回错误。`--handoff` 仍用于交接目录。
+
 ## Choose an output · 按用途选择输出
 
 Human help highlights three entry points. Existing scripts keep their explicit output contracts. The examples below work with the practice files in a binary release. Generate `demo` once first, then use a fresh output name for each command. In a source checkout use `examples/start/` for the two NPY files.

@@ -160,10 +160,14 @@ fn round(c: &CaseResult, f: &Value, trial: &Value) -> Value {
     state
 }
 
-fn expected_shape(stage: Stage, wh: Wh) -> Value {
+fn expected_shape(policy: &crate::format::Policy, stage: Stage, wh: Wh) -> Value {
     let [w, h] = wh;
     if stage == Stage::ModelInput {
-        json!([1, 3, h, w])
+        if policy.input().layout == crate::format::Layout::Nhwc {
+            json!([1, h, w, 3])
+        } else {
+            json!([1, 3, h, w])
+        }
     } else {
         json!([h, w, 3])
     }
@@ -194,11 +198,7 @@ impl Input<'_> {
                 let old_codes = old.map(|d| side_codes(d, side)).unwrap_or_default();
                 let measured =
                     !self.review["cases"][i]["attachments"][side]["gaps"][key].is_object();
-                let expected = if stage == Stage::ModelInput {
-                    ["<f4", "NCHW", "RGB"]
-                } else {
-                    ["|u1", "HWC", "BGR"]
-                };
+                let expected = crate::facts::expected(&self.report.policy, stage);
                 let ambiguous = self.prior.is_none() && old_codes.contains(&Code::Abi);
                 for (field, expected) in ["dtype", "layout", "channels"].into_iter().zip(expected) {
                     if !ambiguous
@@ -241,7 +241,7 @@ impl Input<'_> {
                         _ => Some(self.report.policy.target_wh),
                     };
                     let mut row = json!({"stage":stage,"side":side,"field":"shape",
-                        "expected":extent.map_or(json!("UNKNOWN"), |wh| expected_shape(stage,wh)),
+                        "expected":extent.map_or(json!("UNKNOWN"), |wh| expected_shape(&self.report.policy,stage,wh)),
                         "current":declaration(now,"shape"),
                         "measured_current":measured.then(||&now["shape"])});
                     if let Some(old) = old {
@@ -260,7 +260,7 @@ impl Input<'_> {
         rows
     }
 
-    pub(super) fn row(&self, i: usize) -> Value {
+    pub(crate) fn row(&self, i: usize) -> Value {
         let c = &self.report.cases[i];
         let rec = &self.evidence["cases"][i];
         let review = &self.review["cases"][i];

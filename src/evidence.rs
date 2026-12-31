@@ -8,6 +8,7 @@ use crate::{
     report::Report,
     storage,
 };
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -16,6 +17,9 @@ pub struct Locations {
     pub suite: BTreeMap<String, usize>,
     pub reference: BTreeMap<String, usize>,
     pub candidate: BTreeMap<String, usize>,
+    // Original manifest order, whitespace and number spelling are part of
+    // their SHA-256 identities. These bytes stay in the local archive only.
+    pub inputs: Option<[Vec<u8>; 2]>,
 }
 
 pub struct Prior {
@@ -90,7 +94,7 @@ impl Locations {
             "ref":source(&r.ref_sha256,&r.ref_id,live.map(|a|&a[0]))?,
             "cand":source(&r.cand_sha256,&r.cand_id,live.map(|a|&a[1]))?
         });
-        let doc = json!({"format":FORMAT,"engine_version":r.engine_version,
+        let mut doc = json!({"format":FORMAT,"engine_version":r.engine_version,
             "current":{"mode":if live.is_some(){"LIVE_PAIR"}else{"RECORDS_READ"},"sources":sources,
                 "report_sha256":storage::sha(raw),"attachments_sha256":analysis.audit.digest,
                 "explain_sha256":analysis.trials.digest,"originals_read":r.originals.is_some()},
@@ -98,6 +102,23 @@ impl Locations {
             "build_verified":false,"within_side_continuity":"NOT_CHECKED","archive_read":false,
             "lookup":lookup(),
             "cases":cases});
+        if crate::machine::extended(r) {
+            let [suite, policy] = self
+                .inputs
+                .as_ref()
+                .ok_or_else(|| Code::Schema.err("扩展归档缺少套件或策略原文"))?;
+            // Check the unencoded size first. encode() enforces the same
+            // 8 MiB cap on the entire packet after the lookup is included.
+            require(
+                suite.len() + policy.len() <= crate::format::MAX_JSON / 4 * 3,
+                Code::Limit,
+                "套件和策略原文编码后超过证据上限 8 MiB",
+            )?;
+            doc["input_documents"] = json!({
+                "suite_base64": STANDARD.encode(suite),
+                "policy_base64": STANDARD.encode(policy)
+            });
+        }
         Ok(doc)
     }
 }

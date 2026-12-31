@@ -30,7 +30,13 @@ pub(super) fn validate(
     let pin = index.as_object_mut().ok_or(BAD)?.remove("evidence_sha256");
 
     let Some(pin) = pin else {
-        ensure(absent(root, "evidence.json") && no_history_files(root), BAD)?;
+        // Historical packets can predate the supplement. Extended policies
+        // require the physical declarations even when the caller requests a
+        // human view and a forged index drops the entire digest field.
+        ensure(
+            report.policy.schema == 1 && absent(root, "evidence.json") && no_history_files(root),
+            BAD,
+        )?;
         return Ok(None);
     };
     let n = report.cases.len();
@@ -57,8 +63,10 @@ fn validate_packet(
     let history = &e["history"];
     let src = &current["sources"];
     let live = current["mode"] == "LIVE_PAIR";
+    let extended = crate::machine::extended(report);
     ensure(
-        closed(e, 10)
+        closed(e, 10 + usize::from(extended))
+            && e.get("input_documents").is_some() == extended
             && e["lookup"] == crate::evidence::lookup()
             && closed(current, 6)
             && current.get("explain_sha256").is_some()
@@ -83,6 +91,9 @@ fn validate_packet(
             && src["cand"]["run_id"] == report.cand_id,
         BAD,
     )?;
+    if extended {
+        check_inputs(e, report, live)?;
+    }
     if live {
         check_receipts(src, report)?;
     }
@@ -213,6 +224,65 @@ fn closed(doc: &Value, n: usize) -> bool {
     doc.as_object().is_some_and(|m| m.len() == n)
 }
 
+// A linked report digest alone cannot catch a changed range, suite
+// permutation or source extent after the outer links have been rewritten.
+// Decode only the two local manifests. Never open a path from the packet.
+fn check_inputs(e: &Value, report: &Report, live: bool) -> Read<()> {
+    use crate::format::{MAX_JSON, Policy, Suite};
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let docs = &e["input_documents"];
+    ensure(closed(docs, 2), BAD)?;
+    let decode = |key: &str, expected: &str| -> Read<Vec<u8>> {
+        let text = docs[key].as_str().ok_or(BAD)?;
+        ensure(!text.is_empty() && text.len() <= MAX_JSON, BAD)?;
+        let bytes = STANDARD.decode(text).map_err(|_| BAD)?;
+        ensure(storage::sha(&bytes) == expected, BAD)?;
+        Ok(bytes)
+    };
+    let suite: Suite =
+        storage::parse(&decode("suite_base64", &report.suite_sha256)?).map_err(|_| BAD)?;
+    let policy: Policy =
+        storage::parse(&decode("policy_base64", &report.policy_sha256)?).map_err(|_| BAD)?;
+    suite.validate().map_err(|_| BAD)?;
+    policy.needs_capacity_proof(&suite).map_err(|_| BAD)?;
+    ensure(
+        policy == report.policy
+            && suite.kind == report.scope
+            && suite.cases.len() == report.cases.len(),
+        BAD,
+    )?;
+    for (index, case) in report.cases.iter().enumerate() {
+        let row = &e["cases"][index];
+        let position = usize::try_from(row["suite"].as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
+        let sample = suite.cases.get(position).ok_or(BAD)?;
+        ensure(
+            sample.id == case.id && row["source_wh"] == json!(sample.wh),
+            BAD,
+        )?;
+        if let Some(originals) = &report.originals {
+            let original = &originals.cases[index];
+            ensure(
+                original.suite_match
+                    == original
+                        .sha256
+                        .as_ref()
+                        .map(|actual| *actual == sample.source_sha256),
+                BAD,
+            )?;
+        }
+        if live {
+            for side in ["ref", "cand"] {
+                ensure(
+                    e["current"]["sources"][side]["identity"]["cases"][index]["source_sha256"]
+                        == sample.source_sha256,
+                    BAD,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 // Record digests bind the original producer identities. Verification is
 // local consistency only: an archive cannot establish a new live build.
 fn check_receipts(src: &Value, r: &Report) -> Read<()> {
@@ -260,7 +330,7 @@ fn check_receipts(src: &Value, r: &Report) -> Read<()> {
 use crate::{
     audit::{Mark, StageFacts},
     error::Code,
-    format::{Channels, Dtype, Evidence, Layout, STAGES, Stage, Wh, valid_wh},
+    format::{Dtype, Evidence, STAGES, Stage, Wh, valid_wh},
     report::StageResult,
 };
 use serde_json::json;
@@ -325,11 +395,7 @@ fn validate_facts(
                 }
                 let actual = extent.ok_or(BAD)?;
                 let authorized = active && !codes.contains(&Code::SourceMismatch);
-                let expected = if stage == Stage::ModelInput {
-                    (Dtype::F32, Layout::Nchw, Channels::Rgb)
-                } else {
-                    (Dtype::U8, Layout::Hwc, Channels::Bgr)
-                };
+                let expected = r.policy.abi(stage);
                 ensure(
                     (authorized && (m.dtype, m.layout, m.channels) != expected)
                         == codes.contains(&Code::Abi)
@@ -361,6 +427,14 @@ fn validate_facts(
                     });
             ensure(available == d.metrics.is_some(), BAD)?;
             let t = trial.map(|doc| &doc["cases"][i]);
+            if stage == Stage::ModelInput
+                && let Some(row) = t
+            {
+                ensure(
+                    crate::diagnostics::layout::bound(row, &facts, d, &r.policy),
+                    BAD,
+                )?;
+            }
             validate_counts(&facts, d, r, stage, t)?;
         }
         let lb = &c.stages.letterbox;
@@ -410,7 +484,7 @@ fn validate_counts(
     } else {
         ensure(m.different_elements == 0 || m.max_abs > r.policy.atol, BAD)?;
         if stage == Stage::ModelInput && !d.codes.contains(&Code::Range) {
-            ensure(m.max_abs <= 1., BAD)?;
+            ensure(m.max_abs <= r.policy.input().max_span(), BAD)?;
         }
     }
     let within = |[x, y, c]: [usize; 3]| x < w && y < h && c < 3;

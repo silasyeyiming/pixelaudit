@@ -93,17 +93,9 @@ fn skipped(stage: Stage, mode: Mode, d: &StageResult) -> bool {
         || (stage == Stage::Resized && (d.ref_shape.is_none() || d.cand_shape.is_none()))
 }
 
-fn expected(stage: Stage) -> [&'static str; 3] {
-    if stage == Stage::ModelInput {
-        ["<f4", "NCHW", "RGB"]
-    } else {
-        ["|u1", "HWC", "BGR"]
-    }
-}
-
 fn side_rules(
     stage: Stage,
-    mode: Mode,
+    policy: &crate::format::Policy,
     case: &CaseResult,
     meta: &Value,
     left: bool,
@@ -124,7 +116,7 @@ fn side_rules(
                 .0
                 .iter()
                 .any(|k| k.evidence()));
-    let inactive = skipped(stage, mode, d);
+    let inactive = skipped(stage, policy.mode, d);
     // Missing or invalid geometry does not erase a separately validated
     // letterbox array. A wrong source does invalidate its rule checks.
     let trusted = shape.is_some()
@@ -136,14 +128,14 @@ fn side_rules(
     let available = trusted && !inactive;
     let auth = available && meta.is_object();
     let status_if_absent = if inactive { NotApplicable } else { Unknown };
-    let abi = |field: &str, required: &str| {
+    let abi = |field: &str, required: Value| {
         if auth {
             verify(meta[field] == required)
         } else {
             status_if_absent
         }
     };
-    let [dt, layout, channels] = expected(stage);
+    let [dt, layout, channels] = crate::facts::expected(policy, stage);
     let dtype = abi("dtype", dt);
     let layout = abi("layout", layout);
     let channels = abi("channels", channels);
@@ -272,7 +264,7 @@ pub(super) fn round(r: &Report, i: usize, rec: &Value, old: bool, ledger: &Value
         let key = stage.name();
         let d = c.stages.get(stage);
         let declarations = &f[key];
-        let [dtype, layout, channels] = expected(stage);
+        let [dtype, layout, channels] = crate::facts::expected(&r.policy, stage);
         let (wh, origin) = match stage {
             Stage::Decoded => (rec["source_wh"].clone(), "SUITE"),
             Stage::Resized => (Value::Null, "NOT_APPLICABLE"),
@@ -284,9 +276,9 @@ pub(super) fn round(r: &Report, i: usize, rec: &Value, old: bool, ledger: &Value
             "semantics":semantics(d,declarations.is_object()),
             "rules":{
                 "expected":{"dtype":dtype,"layout":layout,"channels":channels,"wh":wh,"wh_source":origin,
-                    "value_range":(stage==Stage::ModelInput).then_some([0,1])},
-                "ref":side_rules(stage,r.mode,c,&declarations["ref"],true,ledger["ref"]["gaps"][key].is_object()),
-                "cand":side_rules(stage,r.mode,c,&declarations["cand"],false,ledger["cand"]["gaps"][key].is_object())
+                    "value_range":r.policy.range(stage).map(|range| if r.policy.schema == 1 {json!([0,1])} else {json!(range)})},
+                "ref":side_rules(stage,&r.policy,c,&declarations["ref"],true,ledger["ref"]["gaps"][key].is_object()),
+                "cand":side_rules(stage,&r.policy,c,&declarations["cand"],false,ledger["cand"]["gaps"][key].is_object())
             }
         });
     }
