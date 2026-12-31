@@ -19,6 +19,24 @@ pub fn run(out: &Path, local: bool, explain: bool, guided: bool) -> Result<()> {
         fs::create_dir_all(file.parent().unwrap())?;
         fs::write(file, bytes)?;
     }
+    // One ready-to-check batch, independent of the teaching snapshots.
+    // Copies are intentional: editing a practice file cannot change its source.
+    let batch = root.path().join("records");
+    for &(name, _) in FILES {
+        let member = match name.split_once('/') {
+            Some(("A", leaf)) => format!("reference/{leaf}"),
+            Some(("B", leaf)) => format!("candidate/{leaf}"),
+            _ => match name {
+                "suite.json" => "suite.json".into(),
+                "full.json" => "policy.json".into(),
+                "bands-719.png" => "originals/bands-719.png".into(),
+                _ => continue,
+            },
+        };
+        let dest = batch.join(member);
+        fs::create_dir_all(dest.parent().unwrap())?;
+        fs::copy(data.join(name), dest)?;
+    }
     let mut views = vec![];
     let mut first = None;
     for (name, mode) in [
@@ -45,7 +63,10 @@ pub fn run(out: &Path, local: bool, explain: bool, guided: bool) -> Result<()> {
                 Ok(())
             },
         )?;
-        first.get_or_insert(r.status);
+        first.get_or_insert_with(|| {
+            let peak = r.cases.first()?.stages.model_input.metrics.as_ref()?;
+            Some((r.status, peak.max_at_xyc?[1], peak.different_pixels))
+        });
         let bytes = storage::json(&r)?;
         fs::write(dest.join("report.json"), &bytes)?;
         let changes = if name == "C" {
@@ -82,9 +103,25 @@ pub fn run(out: &Path, local: bool, explain: bool, guided: bool) -> Result<()> {
         analysis.save(&r, &bytes)?;
         views.push(view);
     }
-    let first = first.ok_or_else(|| Code::Missing.err("没有教学样本"))?;
+    let (first, y, pixels) = first
+        .flatten()
+        .ok_or_else(|| Code::Missing.err("没有教学样本"))?;
     root.write("index.html", html::render(&views)?.as_bytes())?;
     root.commit()?;
+    if crate::first_use::english() {
+        eprintln!(
+            "Generated {} synthetic reports (exit 0). Open {}",
+            views.len(),
+            out.join("index.html").display()
+        );
+        eprintln!(
+            "First comparison ({} / {}) · peak row y={y} · {pixels} pixels over tolerance.",
+            first.name(),
+            first.exit()
+        );
+        eprintln!("Practice batch · {}", out.join("records").display());
+        return Ok(());
+    }
     eprintln!(
         "已生成 {} 份合成报告（生成成功 0）· {}",
         views.len(),
@@ -95,6 +132,11 @@ pub fn run(out: &Path, local: bool, explain: bool, guided: bool) -> Result<()> {
         crate::report::Status::Pass => "本次通过",
         _ => "证据不足",
     };
-    eprintln!("首例{verdict}（{} / {}）。", first.name(), first.exit());
+    eprintln!(
+        "首例{verdict}（{} / {}）· 峰值行 y={y} · 超差像素 {pixels}。",
+        first.name(),
+        first.exit()
+    );
+    eprintln!("标准批次练习 · {}", out.join("records").display());
     Ok(())
 }

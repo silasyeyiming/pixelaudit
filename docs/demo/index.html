@@ -481,8 +481,8 @@ body:has(#raw-rgb:checked) .zones+img{display:block}
     <p><span lang="zh-CN">模型输入 [320,499,0] 的参考值与候选值</span><span lang="en">Reference and candidate at [320,499,0]</span><br><code>0.9686274528503418 · <span class="only-fault">0.4470588266849518</span><span class="only-fixed">0.9686274528503418</span><span class="only-missing"><span lang="zh-CN">未采集</span><span lang="en">Not captured</span></span></code></p>
     <dl class="source">
       <div><dt><span lang="zh-CN">本轮报告</span><span lang="en">Current report</span></dt><dd><code id="report-file"><span class="only-fault">report-fault/report.json</span><span class="only-fixed">report-fixed/report.json</span><span class="only-missing">report-missing/report.json</span></code><br><code id="report-field">/cases/0/stages/model_input/<span class="known">metrics</span><span class="only-missing">cand_codes</span></code></dd></div>
-      <div><dt>SHA-256</dt><dd><code id="report-sha"><span class="only-fault">3c3a0a9097928c8975b9a29fed74cde4f28eed19addf645a1bc21a3c7b3b2146</span><span class="only-fixed">e9e71f4477776cc06dcfdf049b7a8d2f744803b73473a8147aaeb47e078469ed</span><span class="only-missing">9f0e29caf8a21aae33ef48c1ac36038002a61440f1da53aa165e04c64d3ffb90</span></code></dd></div>
-      <div><dt>review_sha256</dt><dd><code><span class="only-fault">a86666b0241267e7f27cea4c042911706ecba8d4ac289bc82f7883f242558ff5</span><span class="only-fixed">6ec3f90a92260a1dfa4558e80ab85db01974aa215775236346b861d31fc2d741</span><span class="only-missing">c167e0ecab2696055d4e8e542c8ccd42573ba50bd338a044ece08eb3b44d2e99</span></code></dd></div>
+      <div><dt>SHA-256</dt><dd><code id="report-sha"><span class="only-fault">7d8b04ec47a43263855d69b0975bec73209ccf832c05b555cf706bfabee20056</span><span class="only-fixed">44041a248d25310bd9beed6cb57e7293098a14ccd57c62a8e518502cd1f3b443</span><span class="only-missing">6fc6d186a37848796b207e42bdb607539710dd0ee6c0757a79557d1a1c5f27f0</span></code></dd></div>
+      <div><dt>review_sha256</dt><dd><code><span class="only-fault">258e969953758036d51296bcca32a30b3c897f46503a6e34cd816aa92e15664c</span><span class="only-fixed">74e6a8fa57b56868b1a0578e185e15efa702194fbc39ffc6b246491cc6d6c00e</span><span class="only-missing">e9e83689a4c2091cf55c4aa49fa60c019be88ddfef58269f3b3d14c22e931ccb</span></code></dd></div>
       <div><dt><span lang="zh-CN">决策</span><span lang="en">Decision</span></dt><dd><code><span class="only-fault">HOLD</span><span class="only-fixed">SYNTHETIC_ONLY</span><span class="only-missing">HOLD</span></code> · <span lang="zh-CN">合成样本，不作上线依据。</span><span lang="en">Synthetic sample. No release approval.</span></dd></div>
     </dl>
     <p><span lang="zh-CN">用相同版本运行示例 examples/y499.py 可生成配套记录。证据位置相对于该脚本的输出目录。</span><span lang="en">Run examples/y499.py with the same version for the companion records. Locations are relative to its output directory.</span></p>
@@ -492,7 +492,7 @@ body:has(#raw-rgb:checked) .zones+img{display:block}
 </section>
 <section id="next" class="card" aria-labelledby="try">
   <div class="section-head"><h2 id="try"><span lang="zh-CN">换成你手上的材料</span><span lang="en">Try your own inputs</span></h2><small><span lang="zh-CN">仅预览，页面不执行命令。</span><span lang="en">Preview only. No commands run here.</span></small></div>
-  <p class="sub"><span lang="zh-CN">本页可离线查看。要运行命令，请先核对并解压可信的源码包，在源码根目录运行 <code>cargo build --release --locked</code>。需要 Rust 1.88 或更高版本。练习数据位于 <code>examples/start/</code>。每次选用新输出名。</span><span lang="en">This page works offline. To run commands, verify and extract the source archive first. From its root, run <code>cargo build --release --locked</code> with Rust 1.88 or newer. Practice inputs are under <code>examples/start/</code>. Choose a fresh output name.</span></p>
+  <p class="sub"><span lang="zh-CN">本页可离线查看。Linux x86_64 GNU 预编译包无需 Rust。在可信的解包目录运行下列命令，练习文件直接用 <code>ref.npy</code> 和 <code>cand.npy</code>。源码用户先用 Rust 1.88 或更高版本运行 <code>cargo build --release --locked</code>，保留下列 <code>examples/start/</code> 路径。可用 <code>demo/records</code> 练习批次。输出重名时换新名称。</span><span lang="en">This page works offline. The prebuilt Linux x86_64 GNU CLI needs no Rust. In its verified directory use <code>ref.npy</code> and <code>cand.npy</code> directly. For a source checkout, run <code>cargo build --release --locked</code> with Rust 1.88 or newer and keep the <code>examples/start/</code> paths below. Use <code>demo/records</code> as the practice batch. Choose fresh output names.</span></p>
   <div class="choose interactive">
     <label for="route"><span lang="zh-CN">你手上有什么？</span><span lang="en">What do you have?</span></label>
     <select id="route">
@@ -532,7 +532,7 @@ body:has(#raw-rgb:checked) .zones+img{display:block}
   </div>
 </section>
 </main>
-<footer class="wrap"><strong>PixelAudit · 0.1.0</strong><small><span lang="zh-CN">此页仅含合成数据。分享真实报告前请复核隐私与权限。</span><span lang="en">Synthetic data only. Review privacy and permissions before sharing real reports.</span></small></footer>
+<footer class="wrap"><strong>PixelAudit · 0.1.1</strong><small><span lang="zh-CN">此页仅含合成数据。分享真实报告前请复核隐私与权限。</span><span lang="en">Synthetic data only. Review privacy and permissions before sharing real reports.</span></small></footer>
 <div role="status" id="copy-status"></div>
 <dialog id="fallback-dialog" aria-labelledby="copy-title">
   <h3 id="copy-title"><span lang="zh-CN">请手动复制下方已选文字</span><span lang="en">Copy the selected text manually</span></h3>

@@ -13,6 +13,7 @@ mod diagnostics;
 mod error;
 mod evidence;
 mod explain;
+mod first_use;
 mod format;
 mod guide;
 mod handoff;
@@ -48,10 +49,12 @@ use std::{
     version,
     propagate_version = true,
     about = "PixelAudit · 离线检查视觉预处理差异",
-    before_help = "两份输入，参考在前。Check two local arrays, reference first.\n  ./pixelaudit diff ref.npy cand.npy --explain -o input.html\n  ./pixelaudit guide start   (English: ./pixelaudit guide start --english)\n从现有材料选一条。新结果用新目录，不用先做预检。\n  两份数组    pixelaudit diff ref.npy cand.npy --answer=3\n  标准批次    pixelaudit compare --batch records --summary -o audit\n  有旧候选    pixelaudit recheck --previous-run records/previous --batch records --summary -o after\n  已有结果    pixelaudit inspect audit --summary\n  只有源码    pixelaudit guide connect  （先授权并核对两个程序）\n  仅同版旧报告用 recheck --previous old/report.json。构建验证单独使用 ci。\n兼容短答\n  pixelaudit compare --batch records --answer=2 -o audit\n  pixelaudit recheck --previous-run records/previous --batch records --answer=2 -o after\n  pixelaudit inspect audit --answer=2 --sample 1\n  pixelaudit diff ref.npy cand.npy --agent\n逐阶段核查  pixelaudit compare --batch records --answer=3 -o audit3\n首次使用  pixelaudit demo --preview local -o demo  或  pixelaudit guide",
-    after_help = concat!("PixelAudit CLI ", env!("CARGO_PKG_VERSION"), "\n0 所核范围通过或生成成功    1 确认违规    2 缺证或错误，检查 status\n仅有同版旧报告时使用 recheck --previous old/report.json。指定 --expect 时须核对 review.json 的独立摘要。\n旧协议兼容  pixelaudit compare --batch records --answer -o audit")
+    override_help = first_use::HOME
 )]
 struct Cli {
+    /// 选择首次使用说明和报告的语言。Display language
+    #[arg(long, global=true, value_parser=["zh", "en"])]
+    lang: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -471,7 +474,17 @@ fn prepare_compare(
                 && *total > 1
                 && (index % total.div_ceil(25) == 0 || index + 1 == *total)
             {
-                eprintln!("正在核对 {}/{} · {}", index + 1, total, sample.id);
+                eprintln!(
+                    "{} {}/{} · {}",
+                    if first_use::english() {
+                        "Checking"
+                    } else {
+                        "正在核对"
+                    },
+                    index + 1,
+                    total,
+                    sample.id
+                );
             }
             analysis.observe(&o, !c.handoff).map_err(error::output)?;
             if !c.no_html {
@@ -736,6 +749,11 @@ fn prepare_compare(
             if c.json {
                 std::io::stdout().write_all(&bytes)?;
             } else {
+                first_use::Opening::batch(&r, focus.as_deref()).print();
+                if first_use::english() {
+                    first_use::english_report(&r, &counts, &display, !c.no_html);
+                    return Ok(r.exit_code);
+                }
                 guide::report_decision(&r, changes.as_ref(), &summary, live);
                 eprintln!(
                     "{} · {:?} · {} samples · exit {}",
@@ -935,6 +953,7 @@ fn run(cmd: Command) -> Result<u8> {
                 preview.budget(d.preview_budget_mib)?;
                 preview.quick(&a, &b, &q);
                 let view = html::View::quick(
+                    &q,
                     &bytes,
                     preview,
                     summary.clone(),
@@ -959,6 +978,25 @@ fn run(cmd: Command) -> Result<u8> {
             if d.json {
                 std::io::stdout().write_all(&bytes)?;
             } else {
+                first_use::Opening::quick(&q).print();
+                if first_use::english() {
+                    eprintln!(
+                        "Reference {:?} {:?} {:?} · Candidate {:?} {:?} {:?}",
+                        a.shape, a.dtype, a.layout, b.shape, b.dtype, b.layout
+                    );
+                    if let Some(first) = q.first_at_xyc {
+                        eprintln!("First over tolerance [x,y,c] {first:?}");
+                    }
+                    if let Some(trial) = trial {
+                        eprintln!(
+                            "FP16 diagnostic only · {}",
+                            trial.document["fp16"]["status"]
+                                .as_str()
+                                .unwrap_or("UNKNOWN")
+                        );
+                    }
+                    return Ok(q.exit_code);
+                }
                 guide::quick_decision(&q, &summary);
                 eprintln!("{} · 仅检查数组 · exit {}", q.status.name(), q.exit_code);
                 eprintln!(
@@ -1067,7 +1105,7 @@ fn emit_failure(command: &str, failure: Failure) -> ExitCode {
 // Only used when clap fails. Do not echo arbitrary arguments, treat names
 // after '--' as positional, and keep normal help and version requests intact.
 fn requested_summary() -> Option<(&'static str, Option<AnswerVersion>, bool)> {
-    let mut args = std::env::args_os().skip(1);
+    let mut args = first_use::verb_args();
     let command = match args.next()?.to_str()? {
         "inspect" => "inspect",
         "diff" => "diff",
@@ -1125,7 +1163,7 @@ fn answer_error(command: &str, version: AnswerVersion, e: &error::Error) -> Exit
 // Do not expose paths or opaque cursors on a clap error. Positional tokens
 // after -- are deliberately not interpreted as a request for a machine reply.
 fn requested_groups() -> Option<(&'static str, bool)> {
-    let mut args = std::env::args_os().skip(1).peekable();
+    let mut args = first_use::verb_args().peekable();
     let command = match args.peek()?.to_str().unwrap_or_default() {
         "inspect" => "inspect",
         "compare" => "compare",
@@ -1165,7 +1203,7 @@ fn human_output() -> bool {
 }
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    let cli = match first_use::parse() {
         Ok(cli) => cli,
         Err(e) => {
             if e.use_stderr()
@@ -1216,14 +1254,8 @@ fn main() -> ExitCode {
                 }
                 return emit_failure(command, Failure::Argument);
             }
-            if e.use_stderr()
-                && human_output()
-                && std::env::args_os().nth(1).is_some_and(|cmd| cmd == "diff")
-            {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "路径含空格请加引号，文件名以 - 开头用 ./。Quote spaces and prefix leading hyphens with ./\n  ./pixelaudit diff './ref data.npy' ./-cand.npy --explain -o input-new.html"
-                );
+            if e.use_stderr() && human_output() {
+                first_use::usage_error();
             }
             e.exit()
         }
@@ -1262,6 +1294,10 @@ fn main() -> ExitCode {
             }
             if let Some(command) = agent_command {
                 return emit_failure(command, e.failure);
+            }
+            if human_output() && first_use::english() {
+                first_use::english_error(&e, is_diff);
+                return 2.into();
             }
             let _ = writeln!(std::io::stderr(), "pixelaudit: {e}");
             if human_output() {

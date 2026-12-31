@@ -11,6 +11,10 @@ cargo test --locked --workspace
 cargo build --locked --release
 "$PIXELAUDIT_BIN" --version
 ./pixelaudit --version
+version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+test "$("$PIXELAUDIT_BIN" --version)" = "pixelaudit $version"
+test "$(./pixelaudit --version)" = "pixelaudit $version"
+python3 -IB scripts/refresh_examples.py --binary "$PIXELAUDIT_BIN"
 python3 -m pytest --collect-only -q tests
 python3 -m pytest -q tests
 work=$(mktemp -d)

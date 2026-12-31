@@ -1,73 +1,76 @@
-# PixelAudit 0.1.0 · Technical preview
+# PixelAudit release guide · 版本与离线试用
 
-[MIT license](../LICENSE) · [Offline interactive example](demo/index.html) · [Third-party components](../THIRD_PARTY.md)
+[Releases](https://github.com/silasyeyiming/pixelaudit/releases) · [English](../README.md) · [简体中文](../README.zh-CN.md) · [MIT](../LICENSE) · [Third-party components](../THIRD_PARTY.md)
 
-From the source root, run `cargo build --release --locked`, then `./pixelaudit diff examples/start/ref.npy examples/start/cand.npy --explain -o input.html`. Use the shorter paths below only inside an unpacked CLI bundle. Binary builds and optional files are listed here for reference. Check the actual release assets for availability.
+## v0.1.1
 
-## First local check
+The first-use report now separates measured differences, checks by side and missing evidence. Switch between English and Chinese in the report, or add `--lang en` to `demo`, `diff` and `compare`. Existing machine replies and exit codes remain available. The local demo also creates a reusable practice batch. [English screenshot](images/demo.png) · [Protocol compatibility](COMPATIBILITY.md)
 
-View the [enlarged row](images/steps-en.png) or [中文图解](images/steps-zh.png). To try a separate, smaller example in the verified extracted bundle, run `./pixelaudit diff ref.npy cand.npy --explain -o input.html`. Use a fresh name. Exit 1 is expected. The output documents a one-pixel difference across three channels. The default report omits full images. `./pixelaudit guide start --english` lists the other routes.
+首次使用可以直接选择演示、两份数组或整批记录。终端和离线报告分别解释两端数值、各端规则和证据缺口。可切换中英文，脚本协议和业务码沿用原约定。演示新增可重复比较的合成批次。[中文截图](images/row-zh.png) · [证据边界](BOUNDARIES.md)
 
-## 本地试用
+## Downloads · 选择附件
 
-在可信解包目录运行 `./pixelaudit diff ref.npy cand.npy --explain -o input.html`，打开 `input.html`。这个较小的练习预期退出码 1，有 1 个像素的 3 个通道不同。重名换新文件。默认报告不嵌入整图。`./pixelaudit guide start` 列出其他入口。程序面向 macOS arm64，仅本地临时签名，未经公证。实际可下载的文件以发行清单为准。源码用户请先编译，并给练习文件名加上 `examples/start/` 前缀。
-
-## Release notes
-
-PixelAudit checks Python and C++ vision preprocessing records locally. It separates confirmed differences from missing evidence, shows the earliest observed discrepancy and helps reviewers check a fix against prior records. The first comparison of the synthetic color-band demo shows a one-row difference on otherwise equal-size canvases.
-
-- [Grouped summaries](V7-SUMMARY.md) show both the batch decision and observed patterns. Use `compare --batch records --summary -o audit`, then check a representative with its pinned `sample_argv`. The offline page can open a member in original report order.
-- The [consumer example](V7-SOURCE.md) starts from two programs with no hooks. [Input-only capture](V7-CAPTURE.md) records the request separately from what was actually received. Older programs can still emit every stage. Producers remain isolated per image.
-- The [strict CI example](CI.md) checks the preapproved report, build and declared changes before starting producers. It covers one transition. It does not authenticate a complete lineage.
-- Use `compare --batch records --answer=2 -o audit` for a compact, redacted result. Use `inspect audit --answer=2 --sample 1` for one sample in report order.
-- Recomputing a prior candidate can show both recorded declarations. An old same-version report alone cannot supply unrecorded values. `inspect` checks an archive and does not attest to a current deployment build.
-- Existing bare `--answer` still selects version 1. For older result bundles, use their trusted original CLI locally or rebuild both runs from original records using one engine. Never edit a version to force acceptance.
-- A trusted project-specific script may still be useful, particularly for independent or repeated checks. This preview makes no general claim about time savings.
-
-[English quick start](../README.md) · [中文快速开始](../README.zh-CN.md) · [Reading the evidence](ANSWER.md) · [Capturing both sides](CAPTURE.md)
-
-### Stage evidence
-
-`--answer=3` adds per-stage values, rule checks, coverage, issue history and recovery messages through an explicit [new contract](ANSWER3.md). A zero numerical difference does not override a range violation. A channel permutation with a smaller residual is a diagnostic observation. This version abstains from recommending an order. `preflight` checks materials without starting producers. No new production dtype, normalization policy or JPEG verification is enabled.
-
-## Choosing a local artifact
-
-| Item | Intended use |
+| Release asset | Contents · 适用场景 |
 |---|---|
-| macOS arm64 archive | CLI, a tiny practice pair, built-in demo, start instructions and dependency notices |
-| macOS arm64 offline bundle | CLI plus bilingual instructions, optional Skill, contracts, workflows and examples |
-| Source archive | Reviewed source tree, Cargo lock file, public tests, scripts and synthetic test vectors |
-| `SKILL.md` or Skill ZIP | Manual reading in this session, with a trusted matching CLI. No automatic installation |
-| Any Linux x86_64 musl cross-build | Internal compatibility check only. No native qualification. Omit it from a public binary release |
+| `pixelaudit-<version>-linux-x86_64-gnu.tar.gz` | Native Linux CLI, practice NPY pair, `START.md`, licenses, build record and checksums · Linux x86_64 GNU，按 Ubuntu 24.04 环境构建 |
+| `pixelaudit-<version>-source.tar.gz` | Locked source, tests, contracts, examples and documentation · 源码、回归测试、采集示例和文档 |
+| `index.html` | Standalone bilingual [synthetic illustration](demo/index.html) · 断网也能查看原色、修复后结果和缺证状态 |
+| `LICENSE` and `SHA256SUMS` | License and SHA-256 list for custom assets · 授权与发行附件校验表 |
 
-Compare the chosen archive against an independently obtained digest before use. On macOS, use `shasum -a 256` with the file name. `SHA256SUMS` lists the artifacts. A second checksum list inside each CLI archive covers its files. A checksum copied alongside a file does not authenticate the publisher. Use a fresh extraction directory, preserve executable permissions and leave system protections enabled.
+Replace `<version>` with the release number without the leading v. Check the release's file list for the target architecture and compare the archive hash against a trusted independent digest. A second `SHA256SUMS` inside the CLI package covers its contents. A hash distributed together with a file identifies bytes and cannot authenticate the publisher on its own.
 
-The macOS executable has a linker-generated ad hoc signature. Developer ID signing and notarization have not been performed. A local launch cannot establish how a downloaded file will behave on another machine. No Windows binary is provided.
+版本号不带 v。先核对系统、架构和独立可信的摘要。在全新目录解包，保留可执行位，进入包内运行 `sha256sum -c SHA256SUMS`。包内校验表覆盖包内文件。若无法启动，先看 `uname -sm`、系统库版本、权限与构建记录，保持系统安全设置开启。
 
-## Rebuilding and testing from source
+## Offline verification · 本地检验
 
-The minimum Rust version is 1.88. Local checks on macOS 27.3 arm64 include compilation and the synthetic comparison with Rust 1.88.0. The candidate build uses Rust 1.101.0. The public regression environment uses Python 3.12.16, a C++17 compiler and libpng 1.6.59. The offline browser check uses Chrome 159. Other hosts and browser versions require separate verification. Build the CLI with Cargo and a native linker. Fetching locked crates may require network access on a new machine. The built-in demo from the precompiled bundle needs no network, Python, model or Agent service.
+Run the following commands separately inside the verified CLI directory. The demo returns 0 on generation. The practice comparison and batch both return 1. A self-comparison returns 0. Reusing `input.html` returns 2 and preserves the earlier file.
 
-For public tests, use a clean copy, Rust with rustfmt and Clippy, a C++17 compiler, pkg-config, libpng development files and Python 3.12 with venv. Use a fresh virtual environment outside the tree. The commands below assume `pa-env` does not already exist in the parent directory.
+在核验过的二进制目录逐条运行。第一个命令成功生成演示，返回 0。接下来的两次比较预期返回 1。自比返回 0。最后重复指定 `input.html`，预期拒绝覆盖并返回 2。
+
+```sh
+./pixelaudit --version
+./pixelaudit demo --preview local -o demo
+./pixelaudit diff ref.npy cand.npy --explain -o input.html
+./pixelaudit compare --batch demo/records -o audit
+./pixelaudit diff ref.npy ref.npy
+./pixelaudit diff ref.npy cand.npy --explain -o input.html
+```
+
+Open `demo/index.html`, choose **Locate peak** and use the arrow keys to compare row 499 with row 498. Touch the brightest heatmap row to inspect its contributing pixel. The peak at [320,499,0] differs by 133/255. The original RGB values here are [247,185,63] and [114,114,114]. Only this row differs across all 640 columns. The smaller NPY exercise has one differing pixel. These are synthetic measurements with no model execution.
+
+打开 `demo/index.html` 后选择“定位峰值”。用方向键查上一行，或点按热力图最亮一行读取原始像素。峰值 [320,499,0] 处相差 133/255，两端原色分别为 [247,185,63] 和 [114,114,114]。仅 y=499 这一行的 640 个像素超差。随包 NPY 是另一个单像素练习。两者均为合成输入，没有运行模型。
+
+Use a modern browser with JavaScript and `DecompressionStream` for full interaction. The generated comparison page also includes a static summary of its first report. Keep sensitive reports private. 现代浏览器可离线交互，无脚本时可读首份报告摘要。真实记录含有敏感信息，分享前请审核。
+
+## Rebuild from source · 源码复现
+
+Use Rust 1.88 or newer, Cargo and a native linker. A first build can require network access for locked crates. The source-tree launcher uses the release build. Rebuild after editing code.
+
+源码根目录需要 Rust 1.88 或更高版本、Cargo 和本机链接器。首次构建可能要联网获取依赖。源码入口使用 release 构建，改动代码后请重新编译。
+
+```sh
+cargo build --release --locked
+./pixelaudit diff examples/start/ref.npy examples/start/cand.npy --explain -o input.html
+```
+
+For the public tests also install rustfmt, Clippy, a C++17 compiler, pkg-config, libpng development files and Python 3.12 with venv. Use a fresh environment outside the source tree. The final two commands regenerate the three verified synthetic archives and rebuild a standalone illustration from current measurements. Each output path must be new.
+
+公开测试另需 rustfmt、Clippy、C++17 编译器、pkg-config、libpng 开发文件和带 venv 的 Python 3.12。以下最后两条命令分别复现三份完整归档、独立重建离线演示页。每次使用新位置。不同依赖版本可能产生不同的记录摘要，请核验同一次运行生成的材料。
 
 ```sh
 python3.12 -m venv ../pa-env
 . ../pa-env/bin/activate
 python3 -m pip install --only-binary=:all: -r tests/requirements.txt
 bash scripts/public_test.sh
+python3 -IB examples/y499.py --binary target/release/pixelaudit --out ../y499
+python3 -IB docs/demo/rebuild.py --binary target/release/pixelaudit --out ../index.html
 ```
 
-The public test script builds the locked CLI, collects and runs the Python tests, runs the Rust suite, creates the local preview, and checks the five demo outcomes. The preview workflow covers push, pull request and manual runs. The separate [live capture workflow](../.github/workflows/pixelaudit.yml) binds its producer to the checkout and requires build evidence. The synthetic preview cannot authorize a deployment.
-
-To reproduce a local macOS arm64 CLI archive, use a new destination for each operation and the same Cargo and Rust toolchain for both commands. Rust standard-library notices must be present. The first command makes a temporary clean build and emits its input and binary digests. The second checks those digests and packages the binary with the selected toolchain's notices.
+For native packaging on Linux x86_64 GNU, use the same toolchain, including its standard-library notices, for both commands. 原生打包请保持同一工具链，包含 Rust 标准库许可资料。
 
 ```sh
-bash scripts/public_build.sh ../pa-build aarch64-apple-darwin
-python3 -m scripts.public_package ../pa-build ../pa-package aarch64-apple-darwin
+bash scripts/public_build.sh ../pa-build x86_64-unknown-linux-gnu
+python3 -m scripts.public_package ../pa-build ../pa-package x86_64-unknown-linux-gnu
 ```
 
-## Feedback
-
-Choose a repository Issue template for startup trouble, an unexpected result, or workflow feedback. Include only version, platform, the step that failed, a redacted code and the smallest synthetic reproduction. Keep original pictures, tensors, models, complete outputs, access tokens and internal paths private. There is no telemetry.
-
-[Component and license review](../THIRD_PARTY.md)
+See the [reproduction notes](V6-CASE.md), [producer example](V7-SOURCE.md), [build-bound CI guide](CI.md) and [archive migration instructions](COMPATIBILITY.md).

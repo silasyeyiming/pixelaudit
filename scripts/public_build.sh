@@ -42,9 +42,16 @@ for target do
         echo 'This target must be built on its native host.' >&2
         exit 2
     fi
+    python3 -IB scripts/public_inputs.py --verify-deps "$bin"
     if LC_ALL=C grep -Fa -q "$HOME/" "$bin"; then
         echo 'A private path survived the release build.' >&2
         exit 2
+    fi
+    if [[ "$target" == *-linux-gnu ]]; then
+        test "$target" = "$(uname -m)-unknown-linux-gnu"
+        readelf -h "$bin"
+        readelf -d "$bin"
+        getconf GNU_LIBC_VERSION
     fi
     if [[ "$target" == aarch64-apple-darwin ]]; then codesign --verify --strict "$bin"; fi
     install -m 755 "$bin" "$dest/$target/pixelaudit"

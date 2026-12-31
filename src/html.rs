@@ -478,6 +478,8 @@ impl Details {
 
 #[derive(Serialize)]
 pub struct View {
+    #[serde(skip)]
+    opening: crate::first_use::Opening,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub live: bool,
     pub job: Option<crate::capture::Job>,
@@ -540,6 +542,7 @@ impl View {
         explain: Option<serde_json::Value>,
     ) -> Result<Self> {
         Ok(Self {
+            opening: crate::first_use::Opening::batch(r, preview.focus.as_deref()),
             agent,
             details: Details::new(handoffs, explain)?,
             case_steps: r
@@ -562,6 +565,7 @@ impl View {
         })
     }
     pub fn quick(
+        q: &crate::quick::Quick,
         bytes: &[u8],
         preview: Preview,
         agent: serde_json::Value,
@@ -569,6 +573,7 @@ impl View {
         guided: bool,
     ) -> Self {
         Self {
+            opening: crate::first_use::Opening::quick(q),
             agent,
             case_steps: vec![],
             details: Details::Plain {
@@ -610,10 +615,30 @@ pub fn render(views: &[View]) -> Result<String> {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let script = compact(SCRIPT);
+    // Read, validate and present projections independently. The result is
+    // still one offline document with a single CSP-bound executable script.
+    let source = SCRIPT
+        .replace("// @language", include_str!("../web/report.language.js"))
+        .replace("// @inputs", include_str!("../web/report.inputs.js"))
+        .replace("// @archive", include_str!("../web/report.archive.js"))
+        .replace("// @glance", include_str!("../web/report.glance.js"));
+    let script = compact(&source);
     let hash = STANDARD.encode(Sha256::digest(script.as_bytes()));
     // The data replacement must be last, so input cannot become template syntax.
+    let fallback = views
+        .first()
+        .map(|v| v.opening.fallback())
+        .unwrap_or_default();
     Ok(PAGE
+        .replace(
+            "%%LANG%%",
+            if crate::first_use::english() {
+                "en"
+            } else {
+                "zh-CN"
+            },
+        )
+        .replace("%%FALLBACK%%", &fallback)
         .replace("%%HASH%%", &hash)
         .replace("%%STYLE%%", &compact(STYLE))
         .replace("%%SCRIPT%%", &script)

@@ -4,13 +4,13 @@
 
 ## 在本地重现
 
-使用 macOS 离线组合包或已构建的源码包，以及装有 [测试依赖](../tests/requirements.txt) 的 Python 3.12。从相应根目录运行 [成对生成器](../examples/y499.py)，传入可信的本地可执行文件路径和一个未使用的目录名。
+使用已构建的源码包，以及装有 [测试依赖](../tests/requirements.txt) 的 Python 3.12。从相应根目录运行 [成对生成器](../examples/y499.py)，传入可信的本地可执行文件路径和一个未使用的目录名。
 
 ```sh
 python3 -I -B examples/y499.py --binary ./target/release/pixelaudit --out y499-run
 ```
 
-离线组合包请将 `./target/release/pixelaudit` 换成 `./pixelaudit`。程序只用随包提供的合成 PNG。它在 `y499-run` 下生成独立的四份运行记录、三份网页报告和三份经 `inspect --answer=3 --all --expect` 核验的短答。检查旧版短答可另选新输出目录并加 `--answer-version 2`。生成器核对各次进程返回码和报告，全部符合预期时自身返回 0。目录已存在时拒绝写入。
+若选择预编译 CLI，请在完整源码包中运行生成器，并用可信二进制文件的绝对路径替换 `./target/release/pixelaudit`。程序只用随包提供的合成 PNG。它在 `y499-run` 下生成独立的四份运行记录、三份网页报告和三份经 `inspect --answer=3 --all --expect` 核验的短答。检查旧版短答可另选新输出目录并加 `--answer-version 2`。生成器核对各次进程返回码和报告，全部符合预期时自身返回 0。目录已存在时拒绝写入。
 
 | 记录 | 有效宽高 | 上、下补边 | 解码 | 缩放 | 画布 | 最终输入 | 批次返回 |
 |---|---|---|---|---|---|---|---|
