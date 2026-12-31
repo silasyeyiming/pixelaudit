@@ -100,7 +100,7 @@ fn fp16(v: &Value, c: &CaseResult, files: &Value, r: &Report) -> bool {
     if let Some(reason) = block(d, true, files) {
         return v == &explain::no_fp16(reason);
     }
-    if incompatible(d) {
+    if incompatible(d) || r.policy.input().dtype != crate::format::Dtype::F32 {
         return v == &explain::no_fp16("INCOMPATIBLE");
     }
     if d.codes.contains(&Code::Nonfinite) {

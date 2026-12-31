@@ -1,3 +1,4 @@
+mod parallel;
 pub(crate) mod preflight;
 use crate::{
     audit::Mark,
@@ -8,6 +9,7 @@ use crate::{
     report::{CaseResult, Details, Report, StageResult, Status},
     storage::{self, Root},
 };
+pub use parallel::Parallel;
 use std::{collections::BTreeMap, path::Path};
 
 pub enum Observation<'a> {
@@ -100,7 +102,15 @@ impl Side {
                     "几何值或来源无效",
                 )?;
             }
-            for m in STAGES.iter().filter_map(|&s| trace.stages.get(s)) {
+            for (stage, m) in STAGES
+                .iter()
+                .filter_map(|&s| trace.stages.get(s).map(|m| (s, m)))
+            {
+                require(
+                    m.valid_quantization(stage),
+                    Code::Schema,
+                    "量化元数据仅可用于 INT8 模型输入，scale 须为正有限值",
+                )?;
                 require(valid_hash(&m.sha256), Code::Schema, "数组摘要格式不正确")?;
                 let size = npy::byte_count(&m.shape, m.dtype)? as u64;
                 let actual = root
@@ -171,6 +181,7 @@ impl<'a> Record<'a> {
         sample: &Sample,
         policy: &Policy,
         codes: &mut Vec<Code>,
+        log: &mut String,
     ) -> (Option<Array>, Mark) {
         if let Some(code) = self.error {
             codes.push(code);
@@ -196,9 +207,9 @@ impl<'a> Record<'a> {
             Ok(a) => a,
             Err(e) => {
                 if !self.redact_logs {
-                    use std::io::Write;
+                    use std::fmt::Write;
                     let _ = writeln!(
-                        std::io::stderr(),
+                        log,
                         "{} / {} / {}: {}",
                         sample.id,
                         key.name(),
@@ -217,6 +228,7 @@ impl<'a> Record<'a> {
             }
         };
         if !skip {
+            codes.extend(m.quantization_issue(key, policy));
             if !m.abi(key, policy) {
                 codes.push(Code::Abi);
             }
@@ -269,6 +281,7 @@ impl Pair<'_> {
         &self,
         key: Stage,
         resize_gap: bool,
+        log: &mut String,
         observe: &mut impl FnMut(Observation<'_>) -> Result<()>,
     ) -> Result<StageResult> {
         let (l, r) = (&self.left, &self.right);
@@ -277,6 +290,11 @@ impl Pair<'_> {
         let skip = !active || (key == Stage::Resized && (lm.is_none() || rm.is_none()));
         let mut d = StageResult {
             status: Status::Skip,
+            observed_dtypes: StageResult::typed_claims(
+                self.policy.abi(key).0,
+                [lm, rm].map(|v| v.map(|m| m.dtype)),
+            ),
+            quantization: None,
             codes: vec![],
             ref_codes: vec![],
             cand_codes: vec![],
@@ -284,8 +302,8 @@ impl Pair<'_> {
             ref_shape: lm.map(|m| m.shape.clone()),
             cand_shape: rm.map(|m| m.shape.clone()),
         };
-        let (a, left_mark) = l.read(key, skip, self.sample, self.policy, &mut d.ref_codes);
-        let (b, right_mark) = r.read(key, skip, self.sample, self.policy, &mut d.cand_codes);
+        let (a, left_mark) = l.read(key, skip, self.sample, self.policy, &mut d.ref_codes, log);
+        let (b, right_mark) = r.read(key, skip, self.sample, self.policy, &mut d.cand_codes, log);
         observe(Observation::Audit {
             stage: key,
             marks: [left_mark, right_mark],
@@ -359,6 +377,12 @@ impl Pair<'_> {
                 }
             }
         }
+        if key == Stage::ModelInput {
+            d.set_quantization(
+                self.policy.input().quantization,
+                [lm, rm].map(|v| v.and_then(|m| m.quantization)),
+            );
+        }
         d.finish(skip);
         if matches!(key, Stage::Letterbox | Stage::ModelInput) {
             observe(Observation::Finished(crate::diagnostics::Finished {
@@ -376,21 +400,27 @@ impl Pair<'_> {
         }
         Ok(d)
     }
-    fn run(&self, observe: &mut impl FnMut(Observation<'_>) -> Result<()>) -> Result<CaseResult> {
-        let decoded = self.stage(Stage::Decoded, false, observe)?;
-        let resized = self.stage(Stage::Resized, false, observe)?;
+    fn run(
+        &self,
+        log: &mut String,
+        observe: &mut impl FnMut(Observation<'_>) -> Result<()>,
+    ) -> Result<CaseResult> {
+        let decoded = self.stage(Stage::Decoded, false, log, observe)?;
+        let resized = self.stage(Stage::Resized, false, log, observe)?;
         let letterbox = self.stage(
             Stage::Letterbox,
             resized.status == Status::Incomplete,
+            log,
             observe,
         )?;
         Ok(CaseResult::summarize(
             self.sample.id.clone(),
+            self.sample.jpeg,
             Details {
                 decoded,
                 resized,
                 letterbox,
-                model_input: self.stage(Stage::ModelInput, false, observe)?,
+                model_input: self.stage(Stage::ModelInput, false, log, observe)?,
             },
             self.left.geometry(self.policy.mode),
             self.right.geometry(self.policy.mode),
@@ -399,6 +429,7 @@ impl Pair<'_> {
 }
 #[derive(Default)]
 pub struct Options<'a> {
+    pub parallel: Parallel,
     pub redact_logs: bool,
     pub confirmed: Option<&'a [String; 4]>,
     pub originals: Option<&'a Path>,
@@ -427,6 +458,7 @@ pub fn compare(
     mut observe: impl FnMut(Observation<'_>) -> Result<()>,
 ) -> Result<Report> {
     let Options {
+        parallel,
         redact_logs,
         confirmed,
         originals,
@@ -493,6 +525,11 @@ pub fn compare(
         )
         .map_err(|e| e.because(Cause::ScopeChanged))?;
         for (case, sample) in old.cases.iter().zip(&suite.cases) {
+            require(
+                case.jpeg == sample.jpeg,
+                Code::BaselineChanged,
+                "JPEG 原件声明与历史不一致",
+            )?;
             case.validate_source_wh(sample.wh)
                 .map_err(|e| e.because(Cause::PreviousInvalid).object("--previous"))?;
         }
@@ -581,26 +618,19 @@ pub fn compare(
             }
         }
     }
-    let mut cases = Vec::with_capacity(suite.cases.len());
-    for (index, s) in suite.cases.iter().enumerate() {
-        let pair = Pair {
-            left: Record::new(&a, s, redact_logs),
-            right: Record::new(&b, s, redact_logs),
-            policy: &policy,
-            sample: s,
-            prove_capacity,
-            original_invalid: originals
-                .as_ref()
-                .is_some_and(|o| !o.cases[index].file_ok()),
-        };
-        observe(Observation::Begin {
-            index,
-            total: suite.cases.len(),
-            sample: s,
-            records: [pair.left.trace, pair.right.trace],
-        })?;
-        cases.push(pair.run(&mut observe)?);
-    }
+    let engine = parallel::Inputs {
+        a: &a,
+        b: &b,
+        suite: &suite,
+        policy: &policy,
+        prove_capacity,
+        redact_logs,
+    };
+    let cases = engine.run(
+        parallel,
+        |i| originals.as_ref().is_some_and(|o| !o.cases[i].file_ok()),
+        &mut observe,
+    )?;
     let status = if errors.is_empty() {
         cases
             .iter()

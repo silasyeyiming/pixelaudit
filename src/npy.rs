@@ -69,13 +69,32 @@ pub fn layouts(path: &Path) -> Result<Preview> {
     })
 }
 
-#[derive(Debug)]
+/// Widen IEEE binary16 once, with no flush-to-zero or intermediate rounding.
+/// All finite 16-bit codes are exactly representable in f32 and f64.
+#[inline]
+pub(crate) fn binary16(raw: [u8; 2]) -> f64 {
+    let bits = u32::from(u16::from_le_bytes(raw));
+    let sign = (bits & 0x8000) << 16;
+    let fraction = bits & 0x03ff;
+    let exponent = (bits >> 10) & 31;
+    let word = match exponent {
+        0 => {
+            let unit = 1.0 / 16_777_216.0;
+            return f64::from(fraction) * if sign != 0 { -unit } else { unit };
+        }
+        31 => 0x7f80_0000,
+        value => (value + 112) << 23,
+    };
+    f64::from(f32::from_bits(sign | word | (fraction << 13)))
+}
+
+#[derive(Debug, Clone)]
 pub struct Array {
     pub shape: Vec<usize>,
     pub dtype: Dtype,
     pub layout: Layout,
     pub wh: Wh,
-    bytes: Vec<u8>,
+    bytes: std::sync::Arc<Vec<u8>>,
     start: usize,
 }
 impl Array {
@@ -94,6 +113,8 @@ impl Array {
         let buf = self.raw();
         match self.dtype {
             Dtype::U8 => buf[i] as f64,
+            Dtype::I8 => f64::from(buf[i] as i8),
+            Dtype::F16 => binary16([buf[i * 2], buf[i * 2 + 1]]),
             Dtype::F32 => f32::from_le_bytes(buf[i * 4..i * 4 + 4].try_into().unwrap()) as f64,
         }
     }
@@ -157,7 +178,7 @@ impl Array {
             dtype,
             layout,
             wh,
-            bytes,
+            bytes: std::sync::Arc::new(bytes),
             start,
         })
     }
@@ -275,9 +296,11 @@ fn parse_header(input: &[u8]) -> Result<(Dtype, Vec<usize>)> {
     let dtype = match descr {
         b"|u1" => Dtype::U8,
         b"<f4" => Dtype::F32,
+        b"<f2" => Dtype::F16,
+        b"|i1" => Dtype::I8,
         _ => {
             return Err(Code::Schema
-                .err("不支持该 dtype，请从 CPU 入口重新采集 uint8 或小端 float32，禁用 pickle")
+                .err("不支持该 dtype，请从 CPU 入口重新采集 uint8、int8 或小端 float16、float32，禁用 pickle")
                 .because(crate::error::Cause::UnsupportedFormat));
         }
     };
@@ -360,14 +383,51 @@ fn fields(input: &[u8]) -> Result<(&[u8], Vec<usize>, bool)> {
 mod tests {
     use super::*;
     #[test]
+    fn every_binary16_word() {
+        // Independently evaluate the mathematical significand and exponent.
+        // Include both zeros, all NaN payloads, infinities and subnormals.
+        let mut counts = [0usize; 3];
+        for bits in 0..=u16::MAX {
+            let value = binary16(bits.to_le_bytes());
+            let exponent = i32::from((bits >> 10) & 31);
+            let fraction = bits & 1023;
+            let sign = if bits & 0x8000 == 0 { 1.0 } else { -1.0 };
+            if exponent < 31 {
+                let mantissa = f64::from(if exponent == 0 {
+                    fraction
+                } else {
+                    1024 + fraction
+                });
+                let expected = sign * mantissa * 2.0_f64.powi(exponent.max(1) - 25);
+                assert_eq!(value.to_bits(), expected.to_bits(), "word {bits:04x}");
+                counts[0] += 1;
+            } else if fraction == 0 {
+                assert_eq!(value, sign * f64::INFINITY);
+                counts[1] += 1;
+            } else {
+                assert!(value.is_nan());
+                counts[2] += 1;
+            }
+        }
+        assert_eq!(counts, [63488, 2, 2046]);
+    }
+
+    #[test]
     fn strict_header() {
         let valid = "{'descr':'<f4', 'shape': (1,3,2,4), 'fortran_order': False, } \n";
         assert_eq!(
             parse_header(valid.as_bytes()).unwrap(),
             (Dtype::F32, vec![1, 3, 2, 4])
         );
+        for (descr, expected) in [("<f2", Dtype::F16), ("|i1", Dtype::I8)] {
+            assert_eq!(
+                parse_header(valid.replace("<f4", descr).as_bytes()).unwrap(),
+                (expected, vec![1, 3, 2, 4])
+            );
+        }
         for (from, to) in [
-            ("<f4", "<f2"),
+            ("<f4", ">f2"),
+            ("<f4", "<i2"),
             ("<f4", "|O"),
             ("False", "True"),
             ("2,4", "-1,4"),

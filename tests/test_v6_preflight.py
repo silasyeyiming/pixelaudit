@@ -55,7 +55,7 @@ def test_capabilities_available_before_any_files(tmp_path):
         ("<f4", (1, 3, 4, 5), "C", None),
         ("|u1", (4, 5, 3), "C", None),
         ("<f4", (1, 4, 5, 3), "C", None),
-        ("<f2", (1, 3, 4, 5), "C", "UNSUPPORTED_FORMAT"),
+        (">f2", (1, 3, 4, 5), "C", "UNSUPPORTED_FORMAT"),
         (">f4", (1, 3, 4, 5), "C", "UNSUPPORTED_FORMAT"),
         ("<f8", (4, 5, 3), "C", "UNSUPPORTED_FORMAT"),
         ("<f4", (4, 5, 3), "F", "UNSUPPORTED_FORMAT"),

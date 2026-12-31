@@ -3,7 +3,7 @@
 use crate::{
     Cli,
     error::{Cause, Code, Error, Failure},
-    format::{Dtype, Kind, Layout, Mode, STAGES},
+    format::{Dtype, Jpeg, JpegCoding, Kind, Layout, Mode, Quantization, STAGES},
     quick::Quick,
     report::{Report, StageResult, Status},
 };
@@ -212,14 +212,15 @@ fn rules(d: &StageResult, range: Option<&str>, en: bool) -> String {
             continue;
         }
         if codes.iter().any(|c| c.evidence()) || shape.is_none() {
+            let gap = if shape.is_some() && d.quantization_missing(usize::from(!side)) {
+                show(en, "缺量化参数", " missing quantization")
+            } else {
+                show(en, "缺证", " evidence missing")
+            };
             lines.push(
-                format!(
-                    "{label}{} {}",
-                    show(en, "缺证", " evidence missing"),
-                    crate::codes(codes)
-                )
-                .trim_end()
-                .to_owned(),
+                format!("{label}{} {}", gap, crate::codes(codes))
+                    .trim_end()
+                    .to_owned(),
             );
         } else if codes.is_empty() {
             lines.push(format!("{label}{}", show(en, "符合输入规则", " compliant")));
@@ -267,12 +268,18 @@ fn interval([lo, hi]: [f64; 2]) -> String {
     format!("[{},{}]", edge(lo), edge(hi))
 }
 
-fn requirement(r: &Report, bounds: &str) -> String {
-    let input = r.policy.input();
-    let dtype = match input.dtype {
+fn type_name(dtype: Dtype) -> &'static str {
+    match dtype {
         Dtype::F32 => "float32",
         Dtype::U8 => "uint8",
-    };
+        Dtype::F16 => "float16",
+        Dtype::I8 => "int8",
+    }
+}
+
+fn requirement(r: &Report, bounds: &str) -> String {
+    let input = r.policy.input();
+    let dtype = type_name(input.dtype);
     let layout = match input.layout {
         Layout::Nchw => "NCHW",
         Layout::Nhwc => "NHWC",
@@ -282,6 +289,114 @@ fn requirement(r: &Report, bounds: &str) -> String {
         "policy/{} · {dtype} · {layout} · RGB · {bounds}",
         r.policy.schema
     )
+}
+
+fn jpeg_label(jpeg: Jpeg, en: bool) -> String {
+    let coding = match jpeg.coding {
+        JpegCoding::Baseline => show(en, "基线", "baseline"),
+        JpegCoding::Progressive => show(en, "渐进式", "progressive"),
+    };
+    let [w, h] = jpeg.encoded_wh;
+    let orientation = jpeg
+        .exif_orientation
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| show(en, "无方向标签", "absent").to_owned());
+    format!("JPEG {coding} · {w}×{h} · EXIF {orientation}")
+}
+
+fn jpeg_notes(r: &Report, index: usize, en: bool, notes: &mut Vec<String>) {
+    let Some(jpeg) = r.cases[index].jpeg else {
+        return;
+    };
+    notes.push(format!(
+        "{} {}",
+        show(en, "套件", "Suite"),
+        jpeg_label(jpeg, en)
+    ));
+    if let Some(original) = r.originals.as_ref().and_then(|o| o.cases.get(index)) {
+        if let Some(observed) = original.jpeg {
+            let status = match original.jpeg_match {
+                Some(true) => "MATCH",
+                Some(false) => "MISMATCH",
+                None => "UNKNOWN",
+            };
+            notes.push(format!(
+                "{} {} · {status}",
+                show(en, "原件", "Original"),
+                jpeg_label(observed, en)
+            ));
+        }
+        if let Some(name) = serde_json::json!(original.reason).as_str() {
+            notes.push(name.to_owned());
+        }
+    } else {
+        notes.push(
+            show(
+                en,
+                "未另核 JPEG 原件",
+                "JPEG original not separately checked",
+            )
+            .into(),
+        );
+    }
+    notes.push(show(
+        en,
+        "原件核验按编码方向，不自动旋转 EXIF 或应用 ICC。两端解码像素另核。",
+        "Original checks use encoded orientation without EXIF rotation or ICC transforms. Captured pixels are separate evidence.",
+    ).into());
+}
+
+fn quant_label(q: Option<Quantization>, en: bool) -> String {
+    q.map(|q| format!("scale {} · zero_point {}", q.scale, q.zero_point))
+        .unwrap_or_else(|| show(en, "未声明", "Not supplied").to_owned())
+}
+
+fn typed_input(d: &StageResult, en: bool, lines: &mut Vec<String>) {
+    if let Some(types) = d.observed_dtypes {
+        let [left, right] = types.map(|t| t.map(type_name).unwrap_or(show(en, "未知", "unknown")));
+        lines.push(format!("{left} → {right}"));
+        if types == [Some(Dtype::I8); 2] {
+            lines.push(
+                show(
+                    en,
+                    "INT8 有符号原码逐值精确比较",
+                    "Signed INT8 codes compared exactly",
+                )
+                .into(),
+            );
+        }
+    }
+    if let Some(q) = d.quantization {
+        let expected = quant_label(q.expected, en);
+        let statuses = [q.ref_status, q.cand_status].map(|s| serde_json::json!(s));
+        let mut facts = vec![format!(
+            "{} {expected}",
+            show(en, "每张量量化策略", "Per-tensor policy")
+        )];
+        for (label, status, actual) in [
+            (show(en, "参考", "Reference"), &statuses[0], q.reference),
+            (show(en, "候选", "Candidate"), &statuses[1], q.cand),
+        ] {
+            facts.push(format!(
+                "{label} {} · {}",
+                status.as_str().unwrap_or("UNKNOWN"),
+                quant_label(actual, en)
+            ));
+        }
+        if let Some(x) = q.dequantized_max_abs {
+            facts.push(format!(
+                "{} {x}",
+                show(
+                    en,
+                    "反量化最大绝对差（仅诊断）",
+                    "Dequantized max error (diagnostic only)"
+                )
+            ));
+        } else {
+            facts.push(show(en, "反量化试算不可用", "Dequantization unavailable").into());
+        }
+        lines.push(facts.join(" · "));
+    }
 }
 
 // Never interpolate user IDs, paths or producer text into a fallback page.
@@ -298,7 +413,16 @@ impl Opening {
             lines: [false, true].map(|en| {
                 [
                     values(&q.result, en),
-                    rules(&q.result, None, en),
+                    {
+                        let mut notes = vec![rules(&q.result, None, en)];
+                        if q.ref_dtype.extended() || q.cand_dtype.extended() {
+                            notes.push(format!("{} → {}",type_name(q.ref_dtype),type_name(q.cand_dtype)));
+                            if q.ref_dtype == Dtype::I8 && q.cand_dtype == Dtype::I8 {
+                                notes.push(show(en,"INT8 有符号原码逐值精确比较","Signed INT8 codes compared exactly").into());
+                            }
+                        }
+                        notes.join(" · ")
+                    },
                     show(
                         en,
                         "先核对参考顺序和采集点，需要定位过程时再采集分阶段记录。",
@@ -335,6 +459,8 @@ impl Opening {
             number: Some(n + 1),
             lines: [false, true].map(|en| {
                 let mut notes = vec![];
+                typed_input(d, en, &mut notes);
+                jpeg_notes(r, n, en, &mut notes);
                 if !r.errors.is_empty() {
                     notes.push(format!(
                         "{} {}",
@@ -478,7 +604,7 @@ pub fn english_error(e: &Error, is_diff: bool) {
                 Some(Cause::UnsupportedFormat | Cause::UnsupportedLayout)
             ) =>
         {
-            "Export a C-order NPY 1.0 copy with the actual HWC, NCHW or NHWC layout. Use uint8 or little-endian float32."
+            "Export a C-order NPY 1.0 copy with the actual HWC, NCHW or NHWC layout. Use uint8, int8 or little-endian float16 or float32."
         }
         Failure::OutputExists if is_diff => {
             "File already exists. Keep it and retry with -o input-new.html."

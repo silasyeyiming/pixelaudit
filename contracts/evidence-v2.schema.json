@@ -112,12 +112,22 @@
     },
     "identity": {
       "type": "object",
+      "dependentRequired": {"resident_check":["resident_replays"],"resident_replays":["resident_check"]},
       "properties": {
         "program_sha256": {
           "$ref": "#/$defs/hash"
         },
         "suite_sha256": {
           "$ref": "#/$defs/hash"
+        },
+        "resident_replays": {
+          "type": "array",
+          "items": {"$ref":"#/$defs/receipt"},
+          "minItems": 1,
+          "maxItems": 1000
+        },
+        "resident_check": {
+          "$ref": "#/$defs/receipt"
         },
         "job": {
           "type": "null"
@@ -261,7 +271,12 @@
       "type": "object",
       "properties": {
         "dtype": {
-          "$ref": "#/$defs/dtype"
+          "enum": [
+            "|u1",
+            "<f4",
+            "<f2",
+            "|i1"
+          ]
         },
         "layout": {
           "$ref": "#/$defs/layout"
@@ -271,6 +286,25 @@
         },
         "shape": {
           "$ref": "#/$defs/shape"
+        },
+        "quantization": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "zero_point": {
+              "type": "integer",
+              "minimum": -128,
+              "maximum": 127
+            }
+          },
+          "required": [
+            "scale",
+            "zero_point"
+          ]
         }
       },
       "required": [
@@ -279,7 +313,24 @@
         "channels",
         "shape"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "dtype": {
+            "const": "|i1"
+          }
+        },
+        "required": [
+          "dtype"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "quantization"
+          ]
+        }
+      }
     },
     "stageFacts": {
       "type": "object",
@@ -495,7 +546,7 @@
       "const": "pixelaudit.evidence/2"
     },
     "engine_version": {
-      "const": "0.2.0"
+      "const": "0.3.0"
     },
     "current": {
       "oneOf": [

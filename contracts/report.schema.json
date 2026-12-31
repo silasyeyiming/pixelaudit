@@ -68,7 +68,11 @@
           "type": "object",
           "properties": {
             "dtype": {
-              "const": "<f4"
+              "enum": [
+                "<f4",
+                "<f2",
+                "|i1"
+              ]
             },
             "layout": {
               "enum": [
@@ -87,6 +91,25 @@
               "items": {
                 "type": "number"
               }
+            },
+            "quantization": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "scale": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "zero_point": {
+                  "type": "integer",
+                  "minimum": -128,
+                  "maximum": 127
+                }
+              },
+              "required": [
+                "scale",
+                "zero_point"
+              ]
             }
           },
           "required": [
@@ -95,7 +118,35 @@
             "channels",
             "value_range"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "if": {
+            "properties": {
+              "dtype": {
+                "const": "|i1"
+              }
+            },
+            "required": [
+              "dtype"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value_range": {
+                "items": {
+                  "type": "integer",
+                  "minimum": -128,
+                  "maximum": 127
+                }
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "quantization"
+              ]
+            }
+          }
         }
       },
       "required": [
@@ -125,7 +176,38 @@
             "model_input"
           ]
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "model_input": {
+                "properties": {
+                  "dtype": {
+                    "const": "|i1"
+                  }
+                },
+                "required": [
+                  "dtype"
+                ]
+              }
+            },
+            "required": [
+              "model_input"
+            ]
+          },
+          "then": {
+            "properties": {
+              "atol": {
+                "const": 0
+              },
+              "rtol": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
     },
     "ref_producer": {
       "type": "object",
@@ -540,6 +622,20 @@
                         "maxItems": 4
                       }
                     ]
+                  },
+                  "observed_dtypes": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "enum": [
+                        null,
+                        "|u1",
+                        "<f4",
+                        "<f2",
+                        "|i1"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -727,6 +823,20 @@
                         "maxItems": 4
                       }
                     ]
+                  },
+                  "observed_dtypes": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "enum": [
+                        null,
+                        "|u1",
+                        "<f4",
+                        "<f2",
+                        "|i1"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -914,6 +1024,20 @@
                         "maxItems": 4
                       }
                     ]
+                  },
+                  "observed_dtypes": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "enum": [
+                        null,
+                        "|u1",
+                        "<f4",
+                        "<f2",
+                        "|i1"
+                      ]
+                    }
                   }
                 },
                 "required": [
@@ -1101,6 +1225,97 @@
                         "maxItems": 4
                       }
                     ]
+                  },
+                  "observed_dtypes": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "enum": [
+                        null,
+                        "|u1",
+                        "<f4",
+                        "<f2",
+                        "|i1"
+                      ]
+                    }
+                  },
+                  "quantization": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "expected": {
+                        "oneOf": [
+                          {
+                            "$ref": "#/$defs/quantization"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "ref": {
+                        "oneOf": [
+                          {
+                            "$ref": "#/$defs/quantization"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "cand": {
+                        "oneOf": [
+                          {
+                            "$ref": "#/$defs/quantization"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "ref_status": {
+                        "enum": [
+                          "MATCH",
+                          "MISSING",
+                          "MISMATCH",
+                          "UNEXPECTED",
+                          "NOT_REQUESTED"
+                        ]
+                      },
+                      "cand_status": {
+                        "enum": [
+                          "MATCH",
+                          "MISSING",
+                          "MISMATCH",
+                          "UNEXPECTED",
+                          "NOT_REQUESTED"
+                        ]
+                      },
+                      "diagnostic_only": {
+                        "const": true
+                      },
+                      "dequantized_max_abs": {
+                        "oneOf": [
+                          {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "expected",
+                      "ref",
+                      "cand",
+                      "ref_status",
+                      "cand_status",
+                      "diagnostic_only",
+                      "dequantized_max_abs"
+                    ]
                   }
                 },
                 "required": [
@@ -1237,6 +1452,9 @@
             },
             "minItems": 0,
             "maxItems": 1000
+          },
+          "jpeg": {
+            "$ref": "#/$defs/jpeg"
           }
         },
         "required": [
@@ -1275,5 +1493,61 @@
     "errors",
     "cases"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "jpeg": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coding",
+        "encoded_wh",
+        "exif_orientation"
+      ],
+      "properties": {
+        "coding": {
+          "enum": [
+            "baseline",
+            "progressive"
+          ]
+        },
+        "encoded_wh": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          }
+        },
+        "exif_orientation": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 8
+        }
+      }
+    },
+    "quantization": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scale": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "zero_point": {
+          "type": "integer",
+          "minimum": -128,
+          "maximum": 127
+        }
+      },
+      "required": [
+        "scale",
+        "zero_point"
+      ]
+    }
+  }
 }

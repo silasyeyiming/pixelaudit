@@ -22,7 +22,7 @@ flags+=$'\x1f'"--remap-path-prefix=$CARGO_TARGET_DIR=target"
 python3 -I -B scripts/public_inputs.py > "$dest/inputs.json"
 for target do
     case "$target" in
-        aarch64-apple-darwin|x86_64-unknown-linux-musl|x86_64-unknown-linux-gnu) ;;
+        aarch64-apple-darwin|x86_64-unknown-linux-musl|x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu) ;;
         *) echo 'No release recipe for that platform.' >&2; exit 2 ;;
     esac
     mkdir -- "$dest/$target"

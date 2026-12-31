@@ -94,6 +94,21 @@ def load(path, digest=None):
     return parse(data), sha
 
 
+def check_quantization(obj):
+    check(type(obj) is dict and set(obj) == {"scale", "zero_point"})
+    scale, zero = obj["scale"], obj["zero_point"]
+    check(type(scale) in (int, Decimal) and 0 < float(scale) <= sys.float_info.max)
+    check(type(zero) is int and -128 <= zero <= 127)
+
+
+def check_jpeg(obj):
+    check(type(obj) is dict and set(obj) == {"coding", "encoded_wh", "exif_orientation"})
+    check(obj["coding"] in ("baseline", "progressive"))
+    wh, orientation = obj["encoded_wh"], obj["exif_orientation"]
+    check(type(wh) is list and len(wh) == 2 and all(type(n) is int and 1 <= n <= 8192 for n in wh))
+    check(orientation is None or (type(orientation) is int and 1 <= orientation <= 8))
+
+
 def input_contract(policy):
     check(type(policy["schema"]) is int)
     if policy["schema"] == 1:
@@ -101,14 +116,22 @@ def input_contract(policy):
         return "NCHW", (0.0, 1.0)
     check(policy["schema"] == 2)
     rule = policy["model_input"]
-    check(set(rule) == {"layout", "channels", "dtype", "value_range"})
+    check(set(rule) - {"quantization"} == {"layout", "channels", "dtype", "value_range"})
     check(rule["layout"] in ("NCHW", "NHWC"))
-    check(rule["dtype"] == "<f4" and rule["channels"] == "RGB")
+    check(rule["dtype"] in ("<f4", "<f2", "|i1") and rule["channels"] == "RGB")
     values = rule["value_range"]
     check(type(values) is list and len(values) == 2)
     check(all(type(x) in (int, Decimal) and math.isfinite(float(x)) for x in values))
     lo, hi = map(float, values)
     check(lo < hi)
+    if rule["dtype"] == "|i1":
+        check(-128 <= lo < hi <= 127 and lo.is_integer() and hi.is_integer())
+        for k in ("atol", "rtol"):
+            check(type(policy[k]) in (int, Decimal) and policy[k] == 0)
+        if "quantization" in rule:
+            check_quantization(rule["quantization"])
+    else:
+        check("quantization" not in rule)
     return rule["layout"], (lo, hi)
 
 
@@ -140,6 +163,72 @@ def check_metric_extent(name, d, pinned, layout):
         check(c < 3 and any(x < w and y < h for w, h in extents))
 
 
+def typed_stage(name, d, policy):
+    requested = policy.get("model_input", {}) if name == "model_input" else {}
+    dtype = requested.get("dtype", "<f4" if name == "model_input" else "|u1")
+    types = d.get("observed_dtypes")
+    special = ("<f2", "|i1")
+    if types is None:
+        check("observed_dtypes" not in d and dtype not in special)
+    else:
+        check(type(types) is list and len(types) == 2)
+        check(dtype in special or any(t in special for t in types))
+        for side, t in zip(("ref", "cand"), types, strict=True):
+            check((t is None) == (d[side + "_shape"] is None))
+            codes = d[side + "_codes"]
+            check(t in (None, "|u1", "|i1", "<f2", "<f4"))
+            if "NONFINITE" in codes:
+                check(t in ("<f2", "<f4"))
+            if d["metrics"] is not None or d["status"] in ("PASS", "DIFF"):
+                check(t == dtype or "ABI" in codes)
+        if d["metrics"] is not None:
+            check(types[0] is not None and types[0] == types[1])
+    contract = requested.get("quantization")
+    if "quantization" not in d:
+        check(contract is None)
+        return
+    q = d["quantization"]
+    check(name == "model_input" and types is not None)
+    check(
+        set(q)
+        == {
+            "expected",
+            "ref",
+            "cand",
+            "ref_status",
+            "cand_status",
+            "diagnostic_only",
+            "dequantized_max_abs",
+        }
+    )
+    same(q["expected"], contract)
+    same(q["diagnostic_only"], True)
+    check(any(q[k] is not None for k in ("expected", "ref", "cand")))
+    for side, t in zip(("ref", "cand"), types, strict=True):
+        value = q[side]
+        if value is not None:
+            check(t == "|i1")
+            check_quantization(value)
+        if contract is None:
+            status = "NOT_REQUESTED" if value is None else "UNEXPECTED"
+        elif value is None:
+            status = "MISSING"
+        else:
+            status = "MATCH" if value == contract else "MISMATCH"
+        same(q[side + "_status"], status)
+        if d["metrics"] is not None or d["status"] in ("PASS", "DIFF"):
+            codes = d[side + "_codes"]
+            check(("MISSING" in codes) == (status == "MISSING"))
+            check(status not in ("MISMATCH", "UNEXPECTED") or "ABI" in codes)
+    actual = q["dequantized_max_abs"]
+    if contract is not None and q["ref"] == q["cand"] == contract and d["metrics"] is not None:
+        trial = float(contract["scale"]) * float(d["metrics"]["max_abs"])
+        if math.isfinite(trial):
+            check(type(actual) in (int, Decimal) and float(actual) == trial)
+            return
+    check(actual is None)
+
+
 def check_input_error(d, policy, pinned, limits):
     m = d["metrics"]
     n, k = math.prod(d["ref_shape"]), m["different_elements"]
@@ -149,11 +238,21 @@ def check_input_error(d, policy, pinned, limits):
     check(all(type(x) in (int, Decimal) and x >= 0 for x in values))
     peak, mean, atol, rtol = map(float, values)
     check(atol <= 1 and rtol <= 1)
-    # One conforming endpoint pins the shared input dtype to float32.
-    if pinned:
+    # New input types retain the actual shared physical dtype even when
+    # both sides violated the declared ABI.
+    dtype = d.get("observed_dtypes", [None])[0]
+    if dtype in ("|i1", "|u1"):
+        check(peak.is_integer() and 0 <= peak <= 255 and (k == 0) == (peak == 0))
+        total = round(mean * n)
+        check(total / n == mean and peak + max(k - 1, 0) <= total <= k * peak)
+        return
+    if pinned or dtype is not None:
         check(k == 0 or peak > atol)
     eps = sys.float_info.epsilon
     maximum = 2**128 - 2**104
+    if dtype == "<f2":
+        maximum = 65504
+        check(peak <= 2 * maximum and (peak * 2**24).is_integer())
     ref_bound = min(max(map(abs, limits)), maximum)
     if "RANGE" in d["ref_codes"]:
         ref_bound = (
@@ -172,6 +271,8 @@ def check_input_error(d, policy, pinned, limits):
 
 def check_shared_facts(case, policy):
     layout, limits = input_contract(policy)
+    if "jpeg" in case:
+        check_jpeg(case["jpeg"])
     for side in ("ref", "cand"):
         for code in ("SOURCE_MISMATCH", "CASE_SET"):
             found = [code in case["stages"][k][side + "_codes"] for k in STAGES]
@@ -181,7 +282,8 @@ def check_shared_facts(case, policy):
         d = case["stages"][name]
         left, right = set(d["ref_codes"]), set(d["cand_codes"])
         metrics = d["metrics"]
-        if d["status"] in ("SKIP", "INCOMPLETE"):
+        typed_stage(name, d, policy)
+        if d["status"] == "SKIP" or (d["status"] == "INCOMPLETE" and metrics is None):
             continue
         if name == "resized":
             check("SHAPE" not in left | right)
@@ -222,10 +324,17 @@ def check_reference(before, current, policy):
     facts = {"SHAPE", "ABI", "RANGE", "NONFINITE"}
     check_shared_facts(before, policy)
     same(before["ref_geometry"], current["ref_geometry"])
+    same(before.get("jpeg"), current.get("jpeg"))
     for name in STAGES:
         old = before["stages"][name]
         new = current["stages"][name]
         same(old["ref_shape"], new["ref_shape"])
+        same(old.get("quantization", {}).get("ref"), new.get("quantization", {}).get("ref"))
+        old_type, new_type = (r.get("observed_dtypes", [None])[0] for r in (old, new))
+        if (old_type is not None and new_type is not None) or any(
+            t in ("|i1", "<f2") for t in (old_type, new_type)
+        ):
+            same(old_type, new_type)
         if policy["mode"] == "full" and name == "resized":
             same(covered(old), covered(new))
         check(set(old["ref_codes"]) <= facts)
@@ -238,7 +347,7 @@ def check_reference(before, current, policy):
 
 
 def originals(report, brief=None):
-    """Bind physical-check coverage. Never infer PNG access from matching claims."""
+    """Bind physical-check coverage. Never infer image access from matching claims."""
     cases = report["cases"]
     check(type(report["schema"]) is int)
     if report["schema"] == 1:
@@ -256,7 +365,20 @@ def originals(report, brief=None):
     projections = {}
     for i, case in enumerate(cases, 1):
         row = items[i]
-        file_ok = row["suite_match"] is True and row["size_match"] is True
+        if "jpeg" in row:
+            check_jpeg(row["jpeg"])
+            check("jpeg" in case and row["decoded"] is True)
+            same(row["jpeg"]["encoded_wh"], row["wh"])
+            same(row["jpeg_match"], row["jpeg"] == case["jpeg"])
+        else:
+            check("jpeg_match" not in row and ("jpeg" not in case or row["decoded"] is not True))
+        if row["reason"] in ("INVALID_JPEG", "INVALID_PNG"):
+            check((row["reason"] == "INVALID_JPEG") == ("jpeg" in case))
+        file_ok = (
+            row["suite_match"] is True
+            and row["size_match"] is True
+            and row.get("jpeg_match", True) is True
+        )
         if file_ok:
             check(row["decoded"] is True and len(row["wh"]) == 2)
             digest = row["sha256"]
@@ -335,7 +457,11 @@ def verify_history(root, previous, brief, report, digest):
     if baseline:
         current_originals = by_sample(report["originals"]["cases"], len(report["cases"]))
         for n, item in current_originals.items():
-            if item["suite_match"] is True and item["size_match"] is True:
+            if (
+                item["suite_match"] is True
+                and item["size_match"] is True
+                and item.get("jpeg_match", True) is True
+            ):
                 for field in ("sha256", "wh"):
                     same(item[field], baseline[n][field])
     check(old["cand_id"] != report["cand_id"] and old["cand_sha256"] != report["cand_sha256"])
@@ -420,7 +546,7 @@ def verify_arrays(brief, path):
     same(doc["report_sha256"], digest)
     for field in ("ref_sha256", "cand_sha256"):
         same(doc[field], report[field])
-    byte = report["ref_dtype"] == report["cand_dtype"] == "|u1"
+    byte = all(report[k] in ("|u1", "|i1") for k in ("ref_dtype", "cand_dtype"))
     for field in ("atol", "rtol"):
         effective = Decimal(0) if byte else report[field]
         same(doc[field], effective)
@@ -542,12 +668,17 @@ def check_input_documents(report, evidence):
         values = model["value_range"]
         check(type(values) is list)
         model["value_range"] = [Decimal(x) if type(x) is int else x for x in values]
+        if "quantization" in model:
+            q = model["quantization"]
+            check_quantization(q)
+            if type(q["scale"]) is int:
+                q["scale"] = Decimal(q["scale"])
     same(policy, report["policy"])
     suite = original("suite")
     check(type(suite) is dict and set(suite) == {"schema", "kind", "suite_id", "cases"})
     check(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}", suite["suite_id"]))
     same(suite["kind"], report["scope"])
-    same(suite["schema"], 1)
+    same(suite["schema"], 2 if any("jpeg" in c for c in report["cases"]) else 1)
     check(type(suite["cases"]) is list and 1 <= len(suite["cases"]) == len(report["cases"]) <= 1000)
     seen = set()
     for i, (row, case) in enumerate(zip(evidence["cases"], report["cases"], strict=True)):
@@ -555,7 +686,11 @@ def check_input_documents(report, evidence):
         check(type(pos) is int and 0 <= pos < len(suite["cases"]) and pos not in seen)
         seen.add(pos)
         sample = suite["cases"][pos]
-        check(type(sample) is dict and set(sample) == {"id", "source_sha256", "wh"})
+        fields = {"id", "source_sha256", "wh"}
+        if "jpeg" in case:
+            fields.add("jpeg")
+            same(sample["jpeg"], case["jpeg"])
+        check(type(sample) is dict and set(sample) == fields)
         check(re.fullmatch(r"[0-9a-f]{64}", sample["source_sha256"]))
         same(sample["id"], case["id"])
         same(sample["wh"], row["source_wh"])
@@ -602,6 +737,25 @@ def check_evidence_binding(root, report, digest, attachment_digest):
     for i, (row, case) in enumerate(zip(evidence["cases"], report["cases"], strict=True), 1):
         same(row["id"], case["id"])
         same(row["sample"], i)
+        if "jpeg" in case:
+            same(row["source_wh"], case["jpeg"]["encoded_wh"])
+        for stage in STAGES:
+            result = case["stages"][stage]
+            declarations = row["current"][stage]
+            observed = result.get("observed_dtypes")
+            for j, side in enumerate(("ref", "cand")):
+                item = declarations[side]
+                if item is None:
+                    check(result[side + "_shape"] is None)
+                    continue
+                same(item["shape"], result[side + "_shape"])
+                if observed is not None:
+                    same(item["dtype"], observed[j])
+                else:
+                    check(item["dtype"] in ("<f4", "|u1"))
+                if "quantization" in item:
+                    check_quantization(item["quantization"])
+                same(item.get("quantization"), result.get("quantization", {}).get(side))
 
 
 def verify(brief_path, root, previous=None):
@@ -622,12 +776,19 @@ def verify(brief_path, root, previous=None):
     same(brief["exit_code"], {"PASS": 0, "DIFF": 1, "INCOMPLETE": 2}[report["status"]])
     for field in ("target_wh", "atol", "rtol"):
         same(brief[field], report["policy"][field])
+    if report["policy"]["schema"] == 2:
+        same(brief["model_input"], report["policy"]["model_input"])
+    else:
+        check("model_input" not in brief)
     audit, sha = load(root / "attachments.json")
     same(brief["attachments_sha256"], sha)
     same(audit["format"], "pixelaudit.attachments/1")
     same(audit["report_sha256"], digest)
     same(brief["attachments"], audit["summary"])
-    if report["policy"]["schema"] == 2:
+    if report["policy"]["schema"] == 2 or any(
+        "jpeg" in c or any("observed_dtypes" in d for d in c["stages"].values())
+        for c in report["cases"]
+    ):
         check_evidence_binding(root, report, digest, sha)
     analysis, _ = load(root / "analysis.json")
     same(analysis["report_sha256"], digest)

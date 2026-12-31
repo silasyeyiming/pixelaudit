@@ -4,6 +4,7 @@ import ctypes
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -84,6 +85,34 @@ def _dims(items, count, lower=1):
     return len(items) == count and all(type(n) is int and lower <= n <= 8192 for n in items)
 
 
+def _check_array(stage, x):
+    types = ("|u1", "<f4", "<f2", "|i1") if stage == "model_input" else ("|u1", "<f4")
+    _require(
+        type(x) is np.ndarray and x.dtype.str in types and x.nbytes + 128 <= MAX_ARRAY,
+        "expected CPU uint8 or little-endian float32 (also float16 or int8 for model_input) <= 256 MiB",
+    )
+
+
+def _quantization(q, x):
+    _require(
+        type(x) is np.ndarray
+        and x.dtype.str == "|i1"
+        and type(q) is dict
+        and set(q) == {"scale", "zero_point"},
+        "expected per-tensor signed INT8 quantization",
+    )
+    scale, zero = q["scale"], q["zero_point"]
+    _require(
+        type(scale) in (int, float)
+        and 0 < scale <= sys.float_info.max
+        and math.isfinite(scale)
+        and type(zero) is int
+        and -128 <= zero <= 127,
+        "invalid INT8 scale or zero point",
+    )
+    return dict(scale=float(scale), zero_point=zero)
+
+
 def load_suite(path):
     path = Path(path)
     _require(
@@ -95,23 +124,43 @@ def load_suite(path):
     _require(
         set(data) == {"schema", "suite_id", "kind", "cases"}
         and type(data["schema"]) is int
-        and data["schema"] == 1
+        and data["schema"] in (1, 2)
         and data["kind"] == "captured"
         and TOKEN.fullmatch(data["suite_id"]),
-        "expected captured suite v1",
+        "expected captured suite v1 (PNG) or v2 (includes JPEG)",
     )
     cases = {}
     _require(type(data["cases"]) is list and 1 <= len(data["cases"]) <= 1000, "suite size")
     for sample in data["cases"]:
         _require(
-            set(sample) == {"id", "source_sha256", "wh"}
+            set(sample) in ({"id", "source_sha256", "wh"}, {"id", "source_sha256", "wh", "jpeg"})
             and TOKEN.fullmatch(sample["id"])
             and re.fullmatch("[0-9a-f]{64}", sample["source_sha256"])
             and _dims(sample["wh"], 2),
             "invalid suite case",
         )
+        if "jpeg" in sample:
+            jpeg = sample["jpeg"]
+            _require(
+                type(jpeg) is dict
+                and set(jpeg) == {"coding", "encoded_wh", "exif_orientation"}
+                and jpeg["coding"] in ("baseline", "progressive")
+                and _dims(jpeg["encoded_wh"], 2)
+                and jpeg["encoded_wh"] == sample["wh"]
+                and (
+                    jpeg["exif_orientation"] is None
+                    or (
+                        type(jpeg["exif_orientation"]) is int and 1 <= jpeg["exif_orientation"] <= 8
+                    )
+                ),
+                "invalid JPEG declaration",
+            )
         _require(sample["id"] not in cases, "duplicate ID")
         cases[sample["id"]] = sample
+    _require(
+        (data["schema"] == 2) == any("jpeg" in s for s in cases.values()),
+        "JPEG suite version mismatch",
+    )
     return cases, digest(raw)
 
 
@@ -227,19 +276,20 @@ class Capture:
             _require(stage in ("decoded", "resized", "letterbox"), "invalid image stage")
             self._snapshot(stage, array, "HWC", channels)
 
-    def tensor(self, array, layout="NCHW", channels="RGB"):
+    def tensor(self, array, layout="NCHW", channels="RGB", *, quantization=None):
         with self._guard():
             self._snapshot("model_input", array, layout, channels)
+            if quantization is not None:
+                self._current["stages"]["model_input"]["quantization"] = _quantization(
+                    quantization, array
+                )
 
     def _snapshot(self, stage, x, layout, channels):
         _require(
             self._current is not None and stage not in self._current["stages"],
             "stage absent or duplicated",
         )
-        _require(
-            type(x) is np.ndarray and x.dtype.str in ("|u1", "<f4") and x.nbytes + 128 <= MAX_ARRAY,
-            "requires CPU uint8 or little endian float32 NumPy array <= 256 MiB",
-        )
+        _check_array(stage, x)
         shape = x.shape
         allowed = {
             "HWC": len(shape) == 3 and shape[2] == 3,
@@ -320,10 +370,7 @@ class Live:
         self._started = True
 
     def _save(self, stage, x):
-        _require(
-            type(x) is np.ndarray and x.dtype.str in ("|u1", "<f4") and x.nbytes + 128 <= MAX_ARRAY,
-            "expected CPU uint8 or little-endian float32",
-        )
+        _check_array(stage, x)
         _require(
             x.ndim in (3, 4)
             and _dims(x.shape, x.ndim)
@@ -338,9 +385,13 @@ class Live:
         np.lib.format.write_array_header_1_0(header, np.lib.format.header_data_from_array_1_0(data))
         self._write(stage + ".npy", header.getvalue(), data)
 
-    def tensor(self, x):
+    def tensor(self, x, *, quantization=None):
         """Call immediately before the real model invocation, preserving dtype and layout."""
+        if quantization is not None:
+            q = _quantization(quantization, x)
         self._save("model_input", x)
+        if quantization is not None:
+            self._write("quantization.json", _encode(q))
 
     def image(self, stage, x):
         _require(

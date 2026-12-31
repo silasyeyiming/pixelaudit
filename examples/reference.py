@@ -20,4 +20,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from pixelaudit_resident import serve
+
+    serve(main)

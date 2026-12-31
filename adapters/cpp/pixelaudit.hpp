@@ -4,13 +4,18 @@
 // compile with PIXELAUDIT_OPENCV / PIXELAUDIT_ORT. The writer never owns,
 // converts or modifies the inference buffer.
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <iomanip>
 #include <limits>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #ifdef PIXELAUDIT_OPENCV
 #include <opencv2/core.hpp>
@@ -24,7 +29,7 @@ namespace pixelaudit {
 // cannot establish either. Capacity starts at the first visible byte, including
 // for a view into a larger allocation. Neither field is inferred from shape.
 enum class Memory { Unknown, Cpu, Device };
-enum class Dtype { Unknown, U8, F32 };
+enum class Dtype { Unknown, U8, F32, F16, I8 };
 struct Buffer {
   Memory memory = Memory::Unknown;
   Dtype dtype = Dtype::Unknown;
@@ -44,7 +49,11 @@ inline void dimensions(std::size_t h, std::size_t w) {
 inline void source(const Buffer &b, Dtype expected) {
   check(b.memory == Memory::Cpu, "requires confirmed readable CPU memory");
   check(b.dtype == expected,
-        expected == Dtype::U8 ? "expected uint8 HWC" : "expected FP32 tensor");
+        expected == Dtype::U8    ? "expected uint8 HWC"
+        : expected == Dtype::F32 ? "expected FP32 tensor"
+        : expected == Dtype::F16 ? "expected binary16 tensor"
+        : expected == Dtype::I8  ? "expected signed INT8 tensor"
+                                 : "expected a supported dtype");
   check(b.data != nullptr, "null CPU buffer");
 }
 inline void write(const std::string &file, const void *cpu, std::size_t rows,
@@ -100,38 +109,63 @@ inline void hwc_u8(const std::string &file, const Buffer &b, std::size_t h,
   detail::write(file, b.data, h, w * 3, b.step_bytes, b.available_bytes, "|u1",
                 std::to_string(h) + ", " + std::to_string(w) + ", 3");
 }
+namespace detail {
+// Preserve original bytes, including NaN payloads and signed zeros. F16 means
+// IEEE 754 binary16 bits in CPU memory, never a float32 buffer to be cast.
+inline void tensor(const std::string &file, const Buffer &b, std::size_t h,
+                   std::size_t w, Dtype expected, bool nhwc) {
+  static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559,
+                "requires IEEE float32");
+  source(b, expected);
+  dimensions(h, w);
+  check(expected == Dtype::F32 || expected == Dtype::F16 ||
+            expected == Dtype::I8,
+        "expected FP32, binary16 or signed INT8");
+  if (expected != Dtype::I8) {
+    const std::uint16_t one = 1;
+    check(*reinterpret_cast<const unsigned char *>(&one) == 1,
+          "requires little endian CPU");
+  }
+  const auto width = expected == Dtype::F32   ? 4u
+                     : expected == Dtype::F16 ? 2u
+                                              : 1u;
+  const auto dtype = expected == Dtype::F32   ? "<f4"
+                     : expected == Dtype::F16 ? "<f2"
+                                              : "|i1";
+  check(b.step_bytes == w * width * (nhwc ? 3u : 1u),
+        "expected contiguous tensor rows and planes");
+  const auto size = 3 * h * w * width;
+  const auto hw = std::to_string(h) + ", " + std::to_string(w);
+  write(file, b.data, 1, size, size, b.available_bytes, dtype,
+        nhwc ? "1, " + hw + ", 3" : "1, 3, " + hw);
+}
+} // namespace detail
+
+// A physical [1,3,N,3] may describe either layout. Declare the same layout
+// to the encoder, capture/pack command and comparison policy.
 inline void nchw_f32(const std::string &file, const Buffer &b, std::size_t h,
                      std::size_t w) {
-  static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559,
-                "requires IEEE float32");
-  detail::source(b, Dtype::F32);
-  detail::dimensions(h, w);
-  detail::check(b.step_bytes == w * sizeof(float),
-                "expected contiguous FP32 NCHW rows and planes");
-  const std::uint16_t one = 1;
-  detail::check(*reinterpret_cast<const unsigned char *>(&one) == 1,
-                "requires little endian CPU");
-  const auto size = 3 * h * w * sizeof(float);
-  detail::write(file, b.data, 1, size, size, b.available_bytes, "<f4",
-                "1, 3, " + std::to_string(h) + ", " + std::to_string(w));
+  detail::tensor(file, b, h, w, Dtype::F32, false);
 }
-// Preserve memory order and reject padded tensors. A physical [1,3,N,3]
-// may also describe NCHW, so the caller must supply the matching layout to
-// capture or pack and select the corresponding policy.
 inline void nhwc_f32(const std::string &file, const Buffer &b, std::size_t h,
                      std::size_t w) {
-  static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559,
-                "requires IEEE float32");
-  detail::source(b, Dtype::F32);
-  detail::dimensions(h, w);
-  detail::check(b.step_bytes == w * 3 * sizeof(float),
-                "expected contiguous FP32 NHWC rows");
-  const std::uint16_t one = 1;
-  detail::check(*reinterpret_cast<const unsigned char *>(&one) == 1,
-                "requires little endian CPU");
-  const auto size = 3 * h * w * sizeof(float);
-  detail::write(file, b.data, 1, size, size, b.available_bytes, "<f4",
-                "1, " + std::to_string(h) + ", " + std::to_string(w) + ", 3");
+  detail::tensor(file, b, h, w, Dtype::F32, true);
+}
+inline void nchw_f16(const std::string &file, const Buffer &b, std::size_t h,
+                     std::size_t w) {
+  detail::tensor(file, b, h, w, Dtype::F16, false);
+}
+inline void nhwc_f16(const std::string &file, const Buffer &b, std::size_t h,
+                     std::size_t w) {
+  detail::tensor(file, b, h, w, Dtype::F16, true);
+}
+inline void nchw_i8(const std::string &file, const Buffer &b, std::size_t h,
+                    std::size_t w) {
+  detail::tensor(file, b, h, w, Dtype::I8, false);
+}
+inline void nhwc_i8(const std::string &file, const Buffer &b, std::size_t h,
+                    std::size_t w) {
+  detail::tensor(file, b, h, w, Dtype::I8, true);
 }
 // Original signatures contractually require a known, readable CPU span.
 inline void hwc_u8(const std::string &file, const std::uint8_t *cpu,
@@ -182,7 +216,8 @@ inline void ort(const std::string &file, const Ort::Value &value) {
                     dims[3] <= 8192,
                 "expected FP32 NCHW");
   nchw_f32(file, value.GetTensorData<float>(), info.GetElementCount(),
-           static_cast<std::size_t>(dims[2]), static_cast<std::size_t>(dims[3]));
+           static_cast<std::size_t>(dims[2]),
+           static_cast<std::size_t>(dims[3]));
 }
 #endif
 // One child invocation for pair/capture/ci. Only the explicitly executed
@@ -278,7 +313,7 @@ public:
     receipt("model_input.npy");
   }
   void tensor(const Buffer &b, std::size_t h, std::size_t w) const {
-    nchw_f32(path("model_input"), b, h, w);
+    detail::tensor(path("model_input"), b, h, w, b.dtype, false);
     receipt("model_input.npy");
   }
   void tensor_nhwc(const float *cpu, std::size_t elements, std::size_t h,
@@ -287,7 +322,7 @@ public:
     receipt("model_input.npy");
   }
   void tensor_nhwc(const Buffer &b, std::size_t h, std::size_t w) const {
-    nhwc_f32(path("model_input"), b, h, w);
+    detail::tensor(path("model_input"), b, h, w, b.dtype, true);
     receipt("model_input.npy");
   }
 #ifdef PIXELAUDIT_ORT
@@ -319,6 +354,35 @@ public:
     receipt(stage + ".npy");
   }
 #endif
+  // Emit the producer's actual per-tensor parameters. The verifier requires
+  // a signed INT8 model_input and checks the declaration against both sides.
+  template <typename Z> void quantization(double scale, Z zero_point) const {
+    static_assert(std::is_integral_v<Z> && !std::is_same_v<Z, bool>,
+                  "zero_point must be an integer");
+    detail::check(std::isfinite(scale) && scale > 0,
+                  "scale must be finite and positive");
+    if constexpr (std::is_signed_v<Z>) {
+      const std::intmax_t z = zero_point;
+      detail::check(z >= -128 && z <= 127, "zero_point outside INT8");
+    } else {
+      detail::check(static_cast<std::uintmax_t>(zero_point) <= 127,
+                    "zero_point outside INT8");
+    }
+    std::ostringstream json;
+    json.imbue(std::locale::classic());
+    json << "{\"scale\":"
+         << std::setprecision(std::numeric_limits<double>::max_digits10)
+         << scale << ",\"zero_point\":" << static_cast<int>(zero_point)
+         << "}\n";
+    detail::check(json.good(), "cannot encode quantization");
+    const auto data = json.str();
+    auto *dest = std::fopen((stem + "quantization.json").c_str(), "wbx");
+    detail::check(dest, "cannot create quantization");
+    auto n = std::fwrite(data.data(), 1, data.size(), dest);
+    detail::check(std::fclose(dest) == 0 && n == data.size(),
+                  "cannot write quantization");
+    receipt("quantization.json");
+  }
   void geometry(std::size_t w, std::size_t h, std::size_t left, std::size_t top,
                 std::size_t right, std::size_t bottom) const {
     detail::dimensions(h, w);

@@ -33,8 +33,8 @@ def snapshot(path):
             "unsupported shape",
         )
         _require(
-            not fortran and dt.str in ("|u1", "<f4"),
-            "expected C-order uint8 or little-endian float32",
+            not fortran and dt.str in ("|u1", "<f4", "<f2", "|i1"),
+            "expected C-order uint8, int8, little-endian float16 or float32",
         )
         _require(
             f.tell() + math.prod(shape) * dt.itemsize == os.fstat(f.fileno()).st_size,
@@ -54,8 +54,8 @@ def pack(suite, root, producer, run_id, out, layout, channels, image_channels):
     _require(dirs == set(cases), "snapshot IDs do not match suite")
     images = ("decoded", "resized", "letterbox")
     allowed = {
-        "source.png",
         "geometry.json",
+        "quantization.json",
         "model_input.npy",
         *(s + ".npy" for s in images),
         ".DS_Store",
@@ -67,11 +67,12 @@ def pack(suite, root, producer, run_id, out, layout, channels, image_channels):
                 folder.is_dir() and not folder.is_symlink(), "expected a regular sample directory"
             )
             files = {p.name for p in folder.iterdir()}
+            original = "source.jpg" if "jpeg" in cases[key] else "source.png"
             _require(
-                files <= allowed and "source.png" in files,
-                "unexpected snapshot name or missing source.png",
+                files <= allowed | {original} and original in files,
+                "unexpected snapshot name or missing original",
             )
-            blob = regular(folder / "source.png", MAX_ARRAY).read_bytes()
+            blob = regular(folder / original, MAX_ARRAY).read_bytes()
             with writer.case(key, blob):
                 for stage in images:
                     if stage + ".npy" in files:
@@ -84,8 +85,15 @@ def pack(suite, root, producer, run_id, out, layout, channels, image_channels):
                         "only measured geometry is accepted",
                     )
                     writer.geometry(geo["resized_wh"], geo["pad_ltrb"])
+                q = None
+                if "quantization.json" in files:
+                    _require("model_input.npy" in files, "quantization without a tensor")
+                    q = read(regular(folder / "quantization.json", 1024))
+                    _require(type(q) is dict, "expected a quantization object")
                 if "model_input.npy" in files:
-                    writer.tensor(snapshot(folder / "model_input.npy"), layout, channels)
+                    writer.tensor(
+                        snapshot(folder / "model_input.npy"), layout, channels, quantization=q
+                    )
 
 
 if __name__ == "__main__":

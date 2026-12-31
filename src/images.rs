@@ -1,3 +1,4 @@
+mod jpeg;
 use crate::{
     error::{Code, Result, require},
     format::{self, Capacity, Kind, MAX_ARRAY, Mode, Policy, Sample, Suite, Wh},
@@ -8,11 +9,23 @@ use std::{fs, io::Cursor, path::Path};
 fn be(v: &[u8]) -> usize {
     u32::from_be_bytes(v[..4].try_into().unwrap()) as usize
 }
-pub fn dimensions(bytes: &[u8]) -> Result<Wh> {
+pub(crate) fn metadata(bytes: &[u8], jpeg: bool) -> Result<(Wh, Option<format::Jpeg>)> {
+    if jpeg {
+        let image = jpeg::verify(bytes)?;
+        return Ok((image.encoded_wh, Some(image)));
+    }
+    png_dimensions(bytes).map(|wh| (wh, None))
+}
+
+pub(crate) fn matches(sample: &Sample, bytes: &[u8]) -> Result<bool> {
+    Ok(metadata(bytes, sample.jpeg.is_some())? == (sample.wh, sample.jpeg))
+}
+
+fn png_dimensions(bytes: &[u8]) -> Result<Wh> {
     require(
         bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
         Code::Schema,
-        "只接受 RGB8 PNG，请单独移出 JPEG 或其他格式",
+        "需要静态 RGB8 PNG 或带 .jpg / .jpeg 后缀的 8 位三通道 JPEG",
     )?;
     let mut chunks = &bytes[8..];
     let mut dims = None;
@@ -119,7 +132,10 @@ pub(crate) fn plan(
     let mut largest_png = 0;
     for path in files {
         let bytes = storage::bounded(storage::open_file(&path)?, MAX_ARRAY)?;
-        let wh = dimensions(&bytes).map_err(|e| {
+        let jpeg = path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("jpg") || s.eq_ignore_ascii_case("jpeg"));
+        let (wh, info) = metadata(&bytes, jpeg).map_err(|e| {
             let code = e.code;
             let err = code.err(format!("{:?} · {}", path.file_name().unwrap(), e.message));
             if code == Code::Schema {
@@ -130,12 +146,12 @@ pub(crate) fn plan(
             }
         })?;
         largest_png = largest_png.max(bytes.len() as u64);
-        items.push((storage::sha(&bytes), wh));
+        items.push((storage::sha(&bytes), wh, info));
     }
-    items.sort();
+    items.sort_by(|a, b| a.0.cmp(&b.0));
     let mut cases: Vec<Sample> = vec![];
     let mut copies = 1;
-    for (source_sha256, wh) in items {
+    for (source_sha256, wh, jpeg) in items {
         copies = if cases
             .last()
             .is_some_and(|s| s.source_sha256 == source_sha256)
@@ -149,11 +165,16 @@ pub(crate) fn plan(
             id,
             source_sha256,
             wh,
+            jpeg,
         });
     }
     let suite_id = format!("suite-{}", &storage::sha(&storage::json(&cases)?)[..16]);
     let suite = Suite {
-        schema: 1,
+        schema: if cases.iter().any(|s| s.jpeg.is_some()) {
+            2
+        } else {
+            1
+        },
         suite_id,
         kind: Kind::Captured,
         cases,

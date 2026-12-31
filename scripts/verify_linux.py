@@ -14,7 +14,10 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HOSTS = {"x86_64": (62, "Advanced Micro Devices X86-64", "/lib64/ld-linux-x86-64.so.2")}
+HOSTS = {
+    "x86_64": (62, "Advanced Micro Devices X86-64", "/lib64/ld-linux-x86-64.so.2"),
+    "aarch64": (183, "AArch64", "/lib/ld-linux-aarch64.so.1"),
+}
 PRACTICE = ("ref.npy", "cand.npy")
 
 

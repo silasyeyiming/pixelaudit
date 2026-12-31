@@ -50,3 +50,39 @@ The driver expects all four outcomes and exits zero only when they match. Indivi
 - `pair` 会执行两个程序。先确认授权、入口、依赖、目标尺寸和构建，向导里仍须明确确认。已有记录时只用 `compare` 或 `recheck`。部署构建和采集身份须由各自的交付流程另外核对。
 
 [Usage · 使用指南](USAGE.md) · [Agent](AGENT.md)
+
+## Native FP16, INT8 and JPEG · 生产环境
+
+The bundled example above exercises PNG and FP32. For JPEG or native half and signed input, use the [production input guide](DEPLOYMENT.md). Observe the buffer at the real inference call. Preserve the physical layout in both the writer and the command-line declaration. A JPEG input is named `source.jpg` in the private live workspace. Read `job.input` directly to avoid changing the bytes or the EXIF orientation.
+
+### Python
+
+`Live.tensor` accepts a CPU NumPy array. For FP16 call `job.tensor(actual_input)`. For per-tensor INT8 use both parameters from the producer.
+
+```python
+from pixelaudit_capture import Live
+
+job = Live()
+# The existing pipeline reads job.input and prepares actual_input.
+job.tensor(actual_input, quantization={"scale": actual_scale, "zero_point": actual_zero_point})
+```
+
+Use a finite positive Python number and an integer zero point. Offline `Capture.tensor` accepts the same keyword plus `layout="NHWC"` or `layout="NCHW"` and `channels="RGB"`. For live capture, pass `--layout nhwc` on the capture command if the array is NHWC. The writer packs strided views without normalization or a dtype cast.
+
+### C++17
+
+Pass the readable CPU span starting at the first visible byte. The following snippet assumes a contiguous NHWC INT8 buffer. `step_bytes` is the byte count of one row.
+
+```cpp
+pixelaudit::Live job;
+// The existing pipeline reads job.input and prepares its CPU tensor.
+pixelaudit::Buffer input{pixelaudit::Memory::Cpu, pixelaudit::Dtype::I8,
+                         data, available_bytes, 3 * width};
+job.tensor_nhwc(input, height, width);
+job.quantization(scale, zero_point);
+```
+
+- Use `Dtype::F16` for native little-endian IEEE binary16 storage. One element occupies two bytes. Use `job.tensor` for NCHW with a step of `width * item_size` or `job.tensor_nhwc` for NHWC with a step of `3 * width * item_size`. The optional `ort` convenience overload is for FP32 NCHW. Never reinterpret a device pointer or an FP32 buffer as half storage.
+- 离线可调用 `nchw_f16`、`nhwc_f16`、`nchw_i8` 或 `nhwc_i8`，传入输出文件、`Buffer`、高度和宽度。每例目录放实物 `source.jpg` 或 `source.png`、`model_input.npy`。量化模式另放 `quantization.json`，例如 `{"scale":0.03125,"zero_point":-3}`。用 [pack.py](../adapters/python/pack.py) 生成运行记录。离线打包不提供本次构建的现场证明。
+- [显式 BIN 导入](../adapters/python/bin_to_npy.py) 使用 `--dtype f16 --endian little` 或 `--dtype i8 --endian none`，并明确传入形状、物理布局、每维字节步长及实际前后留白。导入不会推断量化参数。
+- 在线量化记录和张量使用同一个逐例挑战值并分别计算回执。各侧声明写入对应的 `run.json`，归档通过 `evidence.json` 绑定运行摘要与声明。不得根据结果倒推参数或把另一端的参数代填进来。

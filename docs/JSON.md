@@ -4,6 +4,10 @@ Use `--json=2` for new scripts. Expect one JSON line on stdout. Check `format`, 
 
 脚本统一用 `--json=2`。按[契约](../contracts/json-v2.schema.json)核对标准输出中的单条 JSON、`operation_status` 和进程退出码。读档还需 `read_status=OK`。任何缺失、解析失败或返回码冲突都应暂停。归档不能授权运行程序。
 
+For [extended inputs](DEPLOYMENT.md) read `current.jpeg` for encoded dimensions and EXIF orientation. Compare those with the actual decoded stage. The input stage records `observed_dtypes` for half and signed buffers. A `quantization` result separates expected parameters, side statuses and a diagnostic `dequantized_max_abs`. A missing side parameter leaves the metadata unverified, even when physical codes agree.
+
+对 JPEG 分别检查原件和实采解码结果。量化输入分别查看原码、参数和诊断性试算。参数缺失或不一致时，反量化最大差为 `null`，不能解释成 0。
+
 ## Start with the practice data · 从练习开始
 
 Run the commands separately in a fresh directory with a verified CLI. The synthetic batch deliberately contains a difference. The two commands after `demo` return 1. The query writes local evidence without a page. To get an HTML page and the same measurements, first run a normal comparison and then inspect that directory.

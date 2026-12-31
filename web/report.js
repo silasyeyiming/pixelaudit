@@ -126,7 +126,7 @@ function handoffJson(data) {
   const stageRow = (c) => view.stageRows?.get(sampleOf(c));
   const handoff = (c) => view.bySample.get(sampleOf(c));
   const checksOf = (c) => handoff(c).cases[0].checks;
-  const rgbaName = (x) => ({"|u1": "uint8", "<f4": "float32"})[x] || L("未知", "Unknown");
+  const rgbaName = (x) => ({"|u1": "uint8", "|i1": "int8", "<f2": "float16", "<f4": "float32"})[x] || L("未知", "Unknown");
   function policyLabel(r) {
     const p = inputRule(r);
     return [rgbaName(p.dtype), p.layout, p.channels, interval(p.value_range)].join(" · ");
@@ -167,21 +167,24 @@ function handoffJson(data) {
   const originalOf = (c) => view.originals?.get(sampleOf(c));
   const reviewOf = (c) => view.reviewRows?.get(sampleOf(c));
   const originalReasons = {
-    MISSING: L("缺少 PNG 原件", "Missing original PNG"),
+    MISSING: L("缺少原件", "Missing original"),
     ALIAS: L("原件文件名或别名有歧义", "Ambiguous original filename or alias"),
     UNSAFE_PATH: L("原件路径不安全", "Unsafe original path"),
     IO: L("原件读取失败", "Original read failed"),
     LIMIT: L("原件超出读取限制", "Original exceeds the read limit"),
+    INVALID_JPEG: L("原件无法按受支持的 RGB8 JPEG 解码", "Cannot decode a supported RGB8 JPEG"),
+    JPEG_MISMATCH: L("JPEG 标签与套件声明不符", "JPEG metadata differs from the suite"),
     INVALID_PNG: L("原件无法按 RGB8 PNG 解码", "Cannot decode the original as RGB8 PNG"),
     SIZE_MISMATCH: L("原件尺寸与套件不符", "Dimensions differ from the suite"),
     HASH_MISMATCH: L("原件摘要与套件不符", "Original digest differs from the suite"),
     SOURCE_MISMATCH: L("原件与采集声明未能对应", "Original does not match the captured declarations"),
   };
-  const liveScope = L("现场已按套件读取 PNG 并核对采集绑定，未另做 --originals 目录核验。", "Live capture read PNGs against the suite and verified capture bindings. No separate --originals audit ran.");
+  const liveScope = L("现场已按套件读取原件并核对采集绑定，未另做 --originals 目录核验。", "Live capture read originals against the suite and verified capture bindings. No separate --originals audit ran.");
   function sourceLine(c) {
     const original = originalOf(c);
-    if (!original && view.live) return liveScope;
-    if (!original) return L("未核原件 · 只核对套件和两端声明，未读取 PNG 实物", "Original unchecked · Only the suite and declarations were checked. PNG files were not read.");
+    const jpeg = jpegNote(c, original);
+    if (!original && view.live) return liveScope + jpeg;
+    if (!original) return L("未核原件 · 只核对套件和两端声明，未读取原文件", "Original unchecked · Only the suite and declarations were checked.") + jpeg;
     const claims = {
       MATCH: L("相符", "Match"), MISMATCH: L("不符", "Mismatch"), UNCHECKED: L("未核", "Unchecked"), INVALID: L("无效", "Invalid"), NO_RECORD: L("缺记录", "Not recorded"),
     };
@@ -193,7 +196,7 @@ function handoffJson(data) {
       L("套件摘要", "Suite digest ") + result(original.suite_match),
       L("参考声明", "Reference declaration ") + claims[original.ref_match],
       L("候选声明", "Candidate declaration ") + claims[original.cand_match],
-    ].join(" · ");
+    ].join(" · ") + jpeg;
   }
   function sampleLink(n, title) {
     const link = btn(title, () => {
@@ -209,7 +212,7 @@ function handoffJson(data) {
   function reviewPanel(review, actions) {
     const source = review.originals;
     const scope = source.requested
-      ? L("PNG 与两端声明 · 通过 ", "PNG and declarations · Passed ") + source.verified + " / " + review.summary.total +
+      ? L("原件与两端声明 · 通过 ", "Originals and declarations · Passed ") + source.verified + " / " + review.summary.total +
         L(" · 未通过 ", " · Failed ") + source.failed + (source.extra ? L(" · 额外项 ", " · Extra ") + source.extra : "")
       : view.live ? L("双端现场采集 · 网页仅展示当时的记录", "Live capture · This page shows saved records only") : L("未核原件 · 仅核对套件与两端声明", "Original unchecked · Suite and declarations only");
     const heading = div("row", dom("strong", "", L("整批交接", "Batch handoff")), small(scope));
@@ -303,7 +306,7 @@ function handoffJson(data) {
       "",
       dom("summary", "", L("离线交接需要带什么？", "What should I take offline?")),
       div("small", L("只看结论可携带单个 HTML。核对材料请带完整结果目录和独立取得的可信摘要，复验另需旧报告。", "A single HTML file is enough to view the result. To verify it, keep the complete directory and an independent trusted digest. For a recheck, also keep the previous report.")),
-      div("small", L("重算还需原套件、策略和双端快照。核过原件的批次另需原始 PNG。网页不会重新核实材料或当前构建。", "Recomputing requires the original suite, policy and both snapshots. Keep the PNG files if originals were verified. This page does not revalidate files or builds.")),
+      div("small", L("重算还需原套件、策略和双端快照。核过原件的批次另需原始文件。网页不会重新核实材料或当前构建。", "Recomputing requires the original suite, policy and both snapshots. Keep the source files if originals were verified. This page does not revalidate files or builds.")),
       div("small", L("请按敏感资料保管整份目录。说明可省略异常明细，下载的 review.json 需与整套文件一起核对。", "Keep the directory private. The note can omit exceptions. Check review.json together with the other files.")),
     );
     if (records.length > 1) {
@@ -763,6 +766,9 @@ function handoffJson(data) {
       source.textContent = sourceLine(c);
       source.className = originalOf(c)?.reason ? "source-failed" : "";
     }
+    const typed = document.getElementById("typed-evidence");
+    typed.replaceChildren(...typedEvidence(c));
+    typed.hidden = typed.childElementCount === 0;
     updateGlance(c, sample);
     brief(c, sample);
     comparison(sample);
@@ -808,6 +814,7 @@ function handoffJson(data) {
     LIMIT: L("超限", "Limit exceeded"),
     UNSAFE_PATH: L("路径无效", "Invalid path"),
     NOT_DECLARED: L("未声明", "Undeclared"),
+    QUANTIZATION_MISSING: L("缺量化参数", "Missing quantization parameters"),
     GEOMETRY_MISSING: L("缺实测几何", "No measured geometry"),
     NOT_RECORDED: L("未记录", "Unrecorded"),
     NOT_CHECKED: L("未核", "Unchecked"),
@@ -858,7 +865,7 @@ function handoffJson(data) {
     UNAVAILABLE: L("不可计算", "Unavailable") + (m.reason ? " · " + reason(m.reason) : ""),
   })[m.relation];
   const issueName = i => [stageName[i.stage], sides[i.side], i.code,
-    i.field ? fields[i.field] : reason(i.code)].join(" · ");
+    i.field === "quantization" ? L("量化参数", "Quantization") : i.field ? fields[i.field] : reason(i.code)].join(" · ");
   const issueText = i => issueName(i) + " · " + changeText[i.change];
   const issueLimit = L("同码不证明根因相同，旧项未再观察到不证明修复有效。", "The same code cannot prove a common cause. A missing prior issue alone cannot demonstrate a fix.");
   const sideRule = (stage, side) => {
@@ -885,8 +892,14 @@ function handoffJson(data) {
     pair(L("最终输入", "Final input"), r => r.final_input);
     if (view.answer3) {
       pair(L("输入原位数值", "Raw input comparison"), r => relation(input(r)) + " · " + semanticsText[r.stages.model_input.semantics]);
-      for (const side of ["ref", "cand"])
+      for (const side of ["ref", "cand"]) {
         pair(L("输入规范 · ", "Input rules · ") + sides[side], r => sideRule(r.stages.model_input, side));
+        if (row.current.stages.model_input.quantization || row.previous?.stages.model_input.quantization)
+          pair(L("量化参数 · ", "Quantization · ") + sides[side], r => {
+            const q = r.stages.model_input.quantization;
+            return q ? q[side + "_status"] + " · " + scaleLabel(q[side]) : L("未记录", "Unrecorded");
+          });
+      }
     }
     for (const d of contracts) {
       const caption = stageName[d.stage] + " · " + sides[d.side] + (fields[d.field] || d.field);
@@ -1017,7 +1030,9 @@ function handoffJson(data) {
       for (const side of ["ref", "cand"]) {
         const r = s.rules[side], d = r.declared;
         const meta = d ? [rgbaName(d.dtype), d.layout, d.channels, coordinate(d.shape)].join(" · ") : L("未知", "Unknown");
-        const fieldsLine = Object.entries({...fields, range: L("值域", "Range"), geometry: L("几何", "Geometry")})
+        const ruleFields = {...fields, range: L("值域", "Range"), geometry: L("几何", "Geometry")};
+        if (r.quantization) ruleFields.quantization = L("量化", "Quantization");
+        const fieldsLine = Object.entries(ruleFields)
           .map(([field, label]) => dom("span", r[field], label + L("", " ") + ruleText[r[field]]));
         detail.append(div("rule-line", dom("strong", "", sides[side] + "  " + sideRule(s, side)),
           L(" · 声明 ", " · Declared ") + meta, div("rule-fields", ...fieldsLine)));
@@ -1189,6 +1204,12 @@ function handoffJson(data) {
           const actual = meta
             ? [rgbaName(meta.dtype), meta.layout, meta.channels].join(" · ")
             : describeDeclaration(c, k, side);
+          const q = c.stages[k].quantization;
+          if (q && ["MISMATCH", "UNEXPECTED"].includes(q[side + "_status"])) {
+            items.push(name + L("端量化 ", " quantization ") + scaleLabel(q[side]) +
+              L("，要求 ", ", expected ") + scaleLabel(q.expected));
+            if (expected.startsWith(actual + " · ")) continue;
+          }
           items.push(name + L("端声明 ", " declared ") + actual + L("，要求 ", ", expected ") + expected);
         } else items.push((side === "pair" ? name : name + L("端", " side")) + L("", " · ") + reason(code));
       }
@@ -1232,6 +1253,8 @@ function handoffJson(data) {
             sampleProblems.add(label);
           } else if (code === "MISSING" && side !== "pair") {
             if (check[side].state !== "VERIFIED") items.push([stageName[k] + " · " + name + L("缺件", " · Missing file"), k]);
+            if (d.quantization?.[side + "_status"] === "MISSING")
+              items.push([name + L("端缺量化参数", " missing quantization parameters"), k]);
             if (missingGeometry(c, k, side))
               items.push([name + L("缺实测几何，补边附件", " · No measured geometry. Padding attachment ") + attachment(check[side]), k]);
           } else items.push([stageName[k] + " · " + name + L("", " · ") + reason(code), k]);
@@ -1423,7 +1446,7 @@ function handoffJson(data) {
     const limit =
       original === "EQUAL" ? L("试算偏差不计入原始异常。", "Trial differences do not count as original violations.") : !f.informative ? L("转换未改变任何参考值。", "Conversion changed no reference values.") : "";
     const lines = [
-      L("共 ", "Total ") + count(f.total_elements) + L(" 个标量，转换改变参考值 ", " scalars, reference changes ") + count(f.converted_elements) + L(" 个。", " ."),
+      L("共 ", "Total ") + count(f.total_elements) + L(" 个标量，转换改变参考值 ", " scalars. Values changed by conversion ") + count(f.converted_elements) + L(" 个。", "."),
       L("最大绝对残差 ", "Max absolute residual ") + f.max_abs + (f.max_at_xyc ? " · " + coordinate(f.max_at_xyc) : ""),
     ];
     if (f.first_unequal_at_xyc)
@@ -1690,7 +1713,7 @@ function handoffJson(data) {
       ["--ref", L("原参考", "Original reference"), "reference"],
       ["--cand", L("新候选", "New candidate"), "new-candidate"],
     ];
-    if (report.originals) fields.push(["--originals", L("原 PNG", "Original PNG"), "originals"]);
+    if (report.originals) fields.push(["--originals", L("原件目录", "Originals directory"), "originals"]);
     fields.push(["--out", L("新输出", "New output"), "fresh-check"]);
     previewCopy("", L("按原条件复验。将首词 pixelaudit 换成已核验的程序路径，再填写示例路径并使用新候选跑次。命令含本机路径，请勿外发。", "Recheck with the same settings. Replace pixelaudit with the trusted executable path, fill in paths and supply a fresh run. Keep the command private."), "");
     $("share-title").textContent = L("复制复验命令 · macOS / Linux", "Copy recheck command · macOS / Linux");
@@ -2068,7 +2091,7 @@ function handoffJson(data) {
     const summary = dom(
       "summary",
       "",
-      L("超差区域 ", "Regions over tolerance ") + count(s.region_count) + L(" 个", " total"),
+      L("超差区域 ", "Regions over tolerance · ") + count(s.region_count) + L(" 个", ""),
       mono(L("最高峰 ", "Highest peak ") + point(first.max_at_xyc) + " · " + count(first.different_pixels) + " px"),
     );
     regions.append(
@@ -2106,8 +2129,9 @@ function handoffJson(data) {
   function readingsText(a, b, channels) {
     // Six significant digits can hide an actual one-ULP difference. Nine
     // distinguish finite float32 values; keep the short form otherwise.
+    const exact = v => Object.is(v, -0) ? "-0" : String(v);
     const display = (v, i) =>
-      a[i] !== b[i] && fmt(a[i]) === fmt(b[i]) ? Number(v.toPrecision(9)).toString() : fmt(v);
+      Object.is(v, -0) ? "-0" : a[i] !== b[i] && fmt(a[i]) === fmt(b[i]) ? Number(v.toPrecision(9)).toString() : fmt(v);
     const mismatch = differentOrders(channels);
     const ref = mismatch ? L("参考 ", "Reference ") + channels[0] : L("参考", "Reference"),
       cand = mismatch ? L("候选 ", "Candidate ") + channels[1] : L("候选", "Candidate");
@@ -2118,7 +2142,7 @@ function handoffJson(data) {
         (mismatch ? L("候选 − 参考  ", "Candidate − Reference  ") : L("差值  ", "Delta  ")) + b.map((v, c) => fmt(v - a[c])).join("   "),
       ].join("\n"),
     );
-    text.title = ref + " " + a.join(", ") + "\n" + cand + " " + b.join(", ");
+    text.title = ref + " " + a.map(exact).join(", ") + "\n" + cand + " " + b.map(exact).join(", ");
     return text;
   }
   function keyPoints(p, channels) {
@@ -2160,7 +2184,7 @@ function handoffJson(data) {
     return div(
       "quant",
       item(L("超差像素", "Pixels over tolerance"), count(m.different_pixels), total ? L("共 ", "Total ") + count(total) + " px" : L("按三通道合并", "Across three channels")),
-      item(L("超差标量", "Scalars over tolerance"), count(m.different_elements), total ? L("共 ", "Total ") + count(total * 3) + L(" 个", " total") : L("逐元素", "Per element")),
+      item(L("超差标量", "Scalars over tolerance"), count(m.different_elements), total ? L("共 ", "Total ") + count(total * 3) + L(" 个", " scalars") : L("逐元素", "Per element")),
       item(L("最大绝对误差", "Max absolute error"), fmt(m.max_abs), point(m.max_at_xyc)),
       item(L("平均绝对误差", "Mean absolute error"), fmt(m.mean_abs), L("全部标量", "All scalars")),
       item("P99.9", s ? fmt(s.p999_abs) : view.answer3 ? L("未附", "Unavailable") : "0", L("绝对差 · 最近秩", "Absolute error · nearest rank")),
@@ -2326,7 +2350,9 @@ function handoffJson(data) {
     for (const side of ["ref", "cand"]) {
       const items = [];
       if ((!declaredOnly && check[side].state === "ABSENT") || check[side].reason === "MISSING")
-        items.push(stageName[key] + L("快照", "Snapshot·"));
+        items.push(stageName[key] + L("快照", " snapshot"));
+      if (c.stages[key].quantization?.[side + "_status"] === "MISSING")
+        items.push(L("每张量 scale 和 zero_point", "per-tensor scale and zero_point"));
       if (missingGeometry(c, key, side)) items.push(L("实测缩放尺寸和四边距", "measured resize and four margins"));
       if (items.length) missing.push(sides[side] + L("端的", " ") + items.join(L("、", ", ")));
     }
@@ -2343,7 +2369,7 @@ function handoffJson(data) {
     if (quick) return L("核对两份数组的采集位置、物理通道顺序和数值范围，再用同一输入复验。", "Check capture points, channel order and value ranges. Recheck on the same input.");
     if (report.mode === "input")
       return L("仅查输入未判定上游阶段。若需定位，请用完整策略比较解码、缩放和补边结果。", "Input only. Compare decoding, resizing and padding under the full policy to trace differences.");
-    if (key === "decoded") return L("核对 PNG 解码路径和第一处异常像素的通道顺序。", "Check PNG decoding and channel order at the first differing pixel.");
+    if (key === "decoded") return L("核对解码路径和第一处异常像素的通道顺序。", "Check decoding and channel order at the first differing pixel.");
     for (const prior of keyOrder.slice(0, keyOrder.indexOf(key))) {
       const d = c.stages[prior];
       if (d.codes.includes("MISSING")) return missingEvidence(c, prior);
@@ -2353,7 +2379,7 @@ function handoffJson(data) {
     if (key === "resized") return L("固定缩放尺寸，使用斜边和周期纹理对照插值设置。", "Hold size constant. Compare interpolation using slanted edges and periodic textures.");
     if (c.stages.resized.status === "SKIP") return L("如需核对缩放阶段，可", "To check resizing, ") + missingEvidence(c, "resized");
     if (key === "letterbox") return L("缩放结果已通过。分别检查画布的填充值和有效内容的复制位置。", "Resize passed. Check fill values and where content is placed on the canvas.");
-    return L("补边画布已通过。核对送入模型前的通道顺序、归一化系数和张量打包方式。", " Padding passed. Check channel order, normalization and tensor layout before inference.");
+    return L("补边画布已通过。核对送入模型前的通道顺序、归一化系数和张量打包方式。", "Padding passed. Check channel order, normalization and tensor layout before inference.");
   }
   function guidance(c, key, p) {
     const d = c.stages[key],
@@ -2369,8 +2395,8 @@ function handoffJson(data) {
     if (d.status === "PASS") {
       seen =
         stage +
-        L("在本次规则下通过。", " Passed under this policy.") +
-        (m && m.max_abs ? L("仍有非零残差，最大值为 ", "Nonzero residuals remain, maximum ") + fmt(m.max_abs) + L("。", ". ") : "");
+        L("在本次规则下通过。", " passed under the current rules. ") +
+        (m && m.max_abs ? L("仍有非零残差，最大值为 ", "The largest remaining absolute difference is ") + fmt(m.max_abs) + L("。", ". ") : "");
       limit = L("相同数值无法单独证明通道语义。预处理一致也不能证明预测一致。", "Equal values alone cannot establish channel semantics. Equal preprocessing cannot guarantee matching predictions.");
       next = L("增加非灰阶对照。若预测仍不一致，用相同输入回放两端，检查模型图、精度和后处理。", "Add a color control. If predictions differ, replay identical inputs and check model graphs, precision and postprocessing.");
     } else if (d.status === "SKIP") {
@@ -2387,7 +2413,7 @@ function handoffJson(data) {
         .join(L("，", ", "));
       seen =
         stage +
-        L("证据不足。", " Incomplete evidence.") +
+        L("证据不足。", " has incomplete evidence. ") +
         who +
         (c.first_diff ? L("。最早已确认差异在", ". Earliest confirmed difference at ") + stageName[c.first_diff] + L("。", ". ") : L("。", ". "));
       limit = L("无法据此确认阶段一致或排除其他原因。", "Agreement is unknown and other causes remain possible.");
@@ -2404,7 +2430,11 @@ function handoffJson(data) {
             ? missingEvidence(c, key)
             : L("核对文件、采集清单和数组摘要，使用完整的新采集目录重跑。", "Check files, manifests and array digests. Retry in a new capture directory.");
     } else {
-      if (code("ABI")) {
+      if (d.quantization && [d.quantization.ref_status, d.quantization.cand_status].some(x => ["MISMATCH","UNEXPECTED"].includes(x))) {
+        seen = L("声明的量化参数与输入规则不符。", "Declared quantization parameters violate the input policy.");
+        limit = L("原码一致也不能消除参数冲突。", "Equal raw codes cannot resolve a parameter conflict.");
+        next = L("核对实际送模的 scale、zero_point 和策略来源。", "Check scale and zero_point at the model boundary against the policy.");
+      } else if (code("ABI")) {
         seen = quick
           ? L("两份数组的类型或物理布局不同。", "Types or physical layouts differ.")
           : L("参考声明 ", "Reference declares ") +
@@ -2421,10 +2451,10 @@ function handoffJson(data) {
         limit = L("两端相互一致不能代替尺寸检查。", "Agreement cannot substitute for checking size.");
         next =
           key === "decoded"
-            ? L("核实原始 PNG 尺寸与清单，确认采集点位于解码后。", "Verify original PNG dimensions and the manifest. Confirm capture immediately after decoding. ")
+            ? L("核实原件尺寸与清单，确认采集点位于解码后。", "Verify original dimensions and the manifest. Confirm capture immediately after decoding. ")
             : L("检查运行期的目标画布与自动矩形补边设置，保持原策略重采。", "Check the runtime canvas and automatic rectangular padding. Retain the policy and recapture.");
       } else if (code("SHAPE")) {
-        seen = stage + L("形状不同，参考 ", "Shapes differ. Reference ") + dims(d.ref_shape) + L("，候选 ", ", candidate ") + dims(d.cand_shape) + L("。", ". ");
+        seen = stage + L("形状不同，参考 ", " shapes differ. Reference ") + dims(d.ref_shape) + L("，候选 ", ", candidate ") + dims(d.cand_shape) + L("。", ". ");
         if (a && b && !code("ABI") && a[0] === b[0] && a[1] !== b[1])
           seen += L("高度相差 ", "Height differs by ") + Math.abs(a[1] - b[1]) + L(" px。", " px.");
         limit = L("仅凭尺寸无法区分目标尺寸取整、裁剪或自动矩形补边。", "Size alone cannot distinguish rounding, cropping or automatic padding.");
@@ -2434,7 +2464,7 @@ function handoffJson(data) {
             : L("核对采集位置、通道轴和生效的目标画布，再按原始形状重采。", "Check capture points, channel axes and the actual canvas. Recapture without reshaping.");
       } else if (code("GEOMETRY")) {
         seen =
-          L("两端有效内容范围不同。", "Valid content areas differ.") +
+          L("两端有效内容范围不同。", "Valid content areas differ. ") +
           (m?.different_pixels === 0 ? L("即使像素全部相同，几何检查仍不通过。", "Geometry can fail even if all pixels match.") : "");
         limit = L("内容尺寸和边距分配需要分别核查。", "Check content size and margin allocation separately.");
         next = L("固定缩放结果，对照四边实测值。剩余边距为奇数时，检查多出的 1 px 分到哪一侧。", "Hold the resize fixed and compare measured margins. For odd padding, check which side receives the extra pixel.");
@@ -2449,10 +2479,10 @@ function handoffJson(data) {
       } else {
         seen =
           stage +
-          L("有 ", " Found ") +
+          L("有 ", " · ") +
           count(m?.different_pixels || 0) +
-          L(" 个像素超差。", " pixels over tolerance.") +
-          (p?.first ? L("首次出现在 ", "First at ") + point(p.first) + L("。", ". ") : "");
+          L(" 个像素超差。", m?.different_pixels === 1 ? " pixel over tolerance. " : " pixels over tolerance. ") +
+          (p?.first ? L("首次出现在 ", "First breach at ") + point(p.first) + L("。", ". ") : "");
         limit = L("差异位置不能单独确定缩放、色序或归一化的代码原因。", "Coordinates alone cannot establish the cause in resize, color order or normalization code.");
         next = valueAdvice(c, key);
       }
@@ -2461,12 +2491,12 @@ function handoffJson(data) {
       next = L("先复核最早出现差异的缩放阶段。固定两端 resize 的实际目标尺寸，再核对后续阶段。", "Inspect the first resize discrepancy. Fix both actual target sizes before checking later stages.");
     if (!quick && c.first_diff && d.status !== "INCOMPLETE")
       seen +=
-        L(" 最早已确认差异在", " Earliest confirmed difference at ") +
+        L(" 最早已确认差异在", " The first confirmed difference was at ") +
         stageName[c.first_diff] +
-        L("，此前", ", upstream ") +
+        L("，此前", ". ") +
         (c.last_match_before
-          ? L("最后通过的位置是", "Last pass at ") + stageName[c.last_match_before] + L("。", ". ")
-          : L("没有已通过的对照点。", "No passing control."));
+          ? L("最后通过的位置是", "The last upstream stage to pass was ") + stageName[c.last_match_before] + L("。", ". ")
+          : L("没有已通过的对照点。", "No earlier stage has a confirmed pass."));
     if (!quick && key === "resized" && code("SHAPE") && report.policy.target_wh.every((n) => n === 640)) {
       next += view.explain
         ? " " + roundingProbe
@@ -2535,7 +2565,7 @@ function handoffJson(data) {
     };
   }
   async function renderPixels(mount, record, d, seq) {
-    const { dtype, wh, channels, w, h, n, values, read } = await readPixels(record);
+    const { dtype, wh, channels, w, h, n, at, read } = await readPixels(record);
     if (generation !== seq) return;
     let mode = isDemo && active === "model_input" ? "abs" : "pair",
       channel = record.first?.[2] ?? d.metrics.max_at_xyc?.[2] ?? 0;
@@ -2616,11 +2646,16 @@ function handoffJson(data) {
       colorRange = L("按策略值域 ", "Using policy range ") + interval([low, high]) +
         L(" 统一映射，范围外仅截色。读数为原值", " for both sides. Only colors clip at the bounds. Readouts keep original values");
     }
-    if (quick && dtype === "<f4") {
+    if (quick && dtype === "|i1") {
+      low = -128;
+      high = 127;
+      colorRange = L("有符号原码 [-128,127]，逐值精确比较", "Signed codes [-128,127], exact comparison");
+    }
+    if (quick && (dtype === "<f4" || dtype === "<f2")) {
       // Only finite, comparable arrays can reach the preview.
-      let min = values[0],
-        max = values[0];
-      for (const v of values) {
+      let min = at(0), max = at(0);
+      for (let i = 1; i < 6 * n; ++i) {
+        const v = at(i);
         if (v < min) min = v;
         if (v > max) max = v;
       }
@@ -2993,7 +3028,7 @@ function handoffJson(data) {
     replay.append(
       div("command", mono(cmd), copy),
       small(
-        L("请将首词 pixelaudit 换成已核验的程序路径，在可信解包根目录可用 ./pixelaudit。替换文件和目录，始终使用新输出路径。", "Replace pixelaudit with your verified executable. In a trusted unpacked bundle use ./pixelaudit. Replace paths and choose a fresh output.") +
+        L("请将首词 pixelaudit 换成已核验的程序路径，在可信解包根目录可用 ./pixelaudit。替换文件和目录，始终使用新输出路径。", "Replace pixelaudit with your verified executable. In a trusted unpacked bundle use ./pixelaudit. Replace paths and choose a fresh output. ") +
           (quick
             ? L("数组快速检查不等同于项目回归。", "A quick array check cannot validate an entire project.")
             : view.job

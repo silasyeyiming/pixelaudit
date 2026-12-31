@@ -257,10 +257,10 @@ pub fn report_decision(r: &Report, changes: Option<&Changes>, summary: &Value, l
         eprintln!("仅核验最终输入，未判定前序处理是否一致。");
     }
     if live {
-        eprintln!("现场已按套件读取 PNG 并核对采集绑定，未另做 --originals 目录核验。");
+        eprintln!("现场已按套件读取图像并核对采集绑定，未另做 --originals 目录核验。");
     } else if let Some(originals) = summary.get("originals") {
         eprintln!(
-            "PNG 原件核验通过 {}/{}，额外 {} 项。",
+            "图像原件核验通过 {}/{}，额外 {} 项。",
             originals["verified"], counts["total"], originals["extra"]
         );
     } else {
@@ -515,6 +515,8 @@ impl ArrayChoice {
     fn describe(&self, role: &str) {
         let dtype = match self.preview.dtype {
             Dtype::F32 => "float32",
+            Dtype::F16 => "float16",
+            Dtype::I8 => "int8",
             Dtype::U8 => "uint8",
         };
         eprintln!(
@@ -564,20 +566,30 @@ fn arrays() -> Result<Option<Command>> {
         left.describe("参考");
         right.describe("候选");
         eprintln!("范围  仅比较两份数组，无法验证同源、色序含义或根因。不会转置或转换类型。");
-        let configurable = left.preview.dtype == Dtype::F32 && right.preview.dtype == Dtype::F32;
+        let configurable =
+            left.preview.dtype.is_float() && left.preview.dtype == right.preview.dtype;
         if !configurable {
             (atol, rtol) = (0., 0.);
         }
         if atol == 0. && rtol == 0. {
             eprintln!("容差  精确比较，atol=0，rtol=0");
         } else {
-            eprintln!("容差  FP32 atol={atol}，rtol={rtol}，允许误差为 atol + rtol × |参考值|");
+            eprintln!(
+                "容差  {} atol={atol}，rtol={rtol}，允许误差为 atol + rtol × |参考值|",
+                if left.preview.dtype == Dtype::F16 {
+                    "FP16"
+                } else {
+                    "FP32"
+                }
+            );
         }
         eprintln!("输出  {}", out.display());
         if configurable {
             eprintln!("输入 t 可按双方约定设置浮点容差，设置后会再次确认。");
         } else if left.preview.dtype != right.preview.dtype {
             eprintln!("两端类型不同，无法逐元素比较。");
+        } else if left.preview.dtype == Dtype::I8 {
+            eprintln!("两端均为 int8，精确比较原码。");
         } else {
             eprintln!("两端均为 uint8，只能精确比较。");
         }
@@ -712,7 +724,10 @@ fn records() -> Result<Option<Command>> {
 }
 
 fn batch(from_run: Option<bool>) -> Result<Option<Command>> {
-    eprintln!("同一层需有 suite.json、policy.json、reference/、candidate/、originals/<id>.png。");
+    eprintln!("同一层需有 suite.json、policy.json、reference/、candidate/ 和 originals/。");
+    eprintln!(
+        "PNG 原件用 originals/<id>.png，JPEG 原件用 originals/<id>.jpg。按套件 ID 复制原始字节，不要转码。"
+    );
     eprintln!("只有两份数组请选 2。没有原件且只需核对快照声明请选 3。");
     eprintln!(
         "{}",
@@ -851,9 +866,15 @@ fn preview_records(
         eprintln!("参考  {}", reference.display());
         eprintln!("候选  {}", candidate.display());
         if let Some((_, originals)) = &standard {
+            let jpeg = s
+                .cases
+                .iter()
+                .filter(|sample| sample.jpeg.is_some())
+                .count();
             eprintln!(
-                "原件  {} · 将核对 PNG 字节、解码、尺寸及两端声明",
-                originals.display()
+                "原件  {} · PNG {} 张，JPEG {jpeg} 张 · 将核对原件字节、解码、编码尺寸及两端声明",
+                originals.display(),
+                s.cases.len() - jpeg
             );
         } else {
             eprintln!("原件  未核原件，仅核对套件与两端声明。");
@@ -863,7 +884,7 @@ fn preview_records(
             s.cases.len()
         );
         eprintln!(
-            "容差  FP32 atol={}，rtol={}，uint8 精确比较",
+            "容差  浮点 atol={}，rtol={}，整数原码精确比较",
             rule.atol, rule.rtol
         );
         eprintln!("输出  {}", out.display());
@@ -912,6 +933,7 @@ fn preview_records(
     let [suite, policy, reference, candidate] = selected.paths;
     let manual = standard.is_none();
     let compare = Compare {
+        parallel: Default::default(),
         summary: false,
         answer: None,
         handoff: false,
@@ -991,7 +1013,7 @@ fn inspect(with_pin: bool) -> Result<Option<Command>> {
         expect: None,
     };
     eprintln!(
-        "只读验包。样本、原件和附件信息均来自历史记录。这次不重读原始 PNG 或数组，不核实当前构建。"
+        "只读验包。样本、原件和附件信息均来自历史记录。这次不重读原始图像或数组，不核实当前构建。"
     );
     loop {
         let Some((sample, all)) = ask(
@@ -1132,7 +1154,7 @@ fn trusted_program(
 fn source(read_only: bool) -> Result<u8> {
     eprintln!(
         "\n只看源码不能判断差异。请在授权工作副本接入，保留原工程。\n\
-         两端从 job.input 读取同一张原始 PNG，按项目原有流程预处理，采集真正传给模型的缓冲区。\n\
+         两端从 job.input 读取同一张原始图像，按项目原有流程预处理，采集真正传给模型的缓冲区。\n\
          Python  将 adapters/python 加入本项目的模块路径，安装项目所需的 NumPy。随包示例另需 Pillow。\n\
          from pixelaudit_capture import Live\n\
          job = Live()\n\
@@ -1223,7 +1245,7 @@ fn pair(form: Option<&PairForm>, connect: bool) -> Result<u8> {
     let Some((images, files)) = prefill(
         form.map(|f| &f.images)
             .filter(|p| !p.as_os_str().is_empty()),
-        "原始 RGB8 PNG 目录",
+        "原始 RGB8 PNG 或三通道 JPEG 目录",
         crate::images::paths,
     )?
     else {
@@ -1495,7 +1517,7 @@ pub fn run(options: Options) -> Result<u8> {
          2  已有两份 NPY，快速比较数组\n\
          3  已有套件、策略和两端记录，正式比较\n\
          4  引导双端采集，授权后运行 · 4i 只看源码接入示例和命令模板后退出\n\
-         5  比较标准批次，核对 PNG 原件和两端记录\n\
+         5  比较标准批次，核对图像原件和两端记录\n\
          5r 重算旧候选 · 5p 引用同版旧报告（旧声明未知）\n\
          6  只读查看结果目录，可指定样本、摘要和旧报告\n\
          6v 已有独立的 review.json 摘要，确认时按 y+ 可同时核对包内旧报告\n\

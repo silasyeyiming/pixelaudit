@@ -38,6 +38,8 @@ fn inspect(side: &Side, other: &Side, suite: &Suite, policy: &Policy) -> Value {
     let mut declared = 0;
     let mut u8_count = 0;
     let mut f32_count = 0;
+    let mut i8_count = 0;
+    let mut f16_count = 0;
     if side.cases.len() != suite.cases.len() {
         problems.add(None, None, Code::CaseSet, None);
     }
@@ -67,6 +69,8 @@ fn inspect(side: &Side, other: &Side, suite: &Suite, policy: &Policy) -> Value {
             verified += 1;
             match array.dtype {
                 crate::format::Dtype::U8 => u8_count += 1,
+                crate::format::Dtype::I8 => i8_count += 1,
+                crate::format::Dtype::F16 => f16_count += 1,
                 crate::format::Dtype::F32 => f32_count += 1,
             }
             if record.error.is_some()
@@ -75,8 +79,12 @@ fn inspect(side: &Side, other: &Side, suite: &Suite, policy: &Policy) -> Value {
             {
                 continue;
             }
-            if !meta.abi(stage, policy) {
+            let q = meta.quantization_issue(stage, policy);
+            if !meta.abi(stage, policy) || q == Some(Code::Abi) {
                 problems.add(n, Some(stage), Code::Abi, Some(meta));
+            }
+            if q == Some(Code::Missing) {
+                problems.add(n, Some(stage), Code::Missing, Some(meta));
             }
             let extent = match stage {
                 Stage::Decoded => Some(sample.wh),
@@ -98,8 +106,15 @@ fn inspect(side: &Side, other: &Side, suite: &Suite, policy: &Policy) -> Value {
             }
         }
     }
+    let mut dtypes = json!({"|u1":u8_count,"<f4":f32_count});
+    if i8_count > 0 {
+        dtypes["|i1"] = json!(i8_count);
+    }
+    if f16_count > 0 {
+        dtypes["<f2"] = json!(f16_count);
+    }
     json!({"run_sha256":side.hash,"declared":declared,"verified":verified,
-        "dtypes":{"|u1":u8_count,"<f4":f32_count},"finding_count":problems.total,
+        "dtypes":dtypes,"finding_count":problems.total,
         "findings":problems.shown})
 }
 
@@ -138,5 +153,5 @@ pub(crate) fn records(paths: [&Path; 4], originals: Option<&Path>) -> Result<Val
         doc["policy_schema"] = json!(policy.schema);
         doc["model_input"] = json!(policy.input());
     }
-    Ok(doc)
+    Ok(crate::preflight::with_originals(doc, &suite))
 }

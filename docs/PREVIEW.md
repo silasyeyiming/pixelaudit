@@ -2,6 +2,12 @@
 
 [Releases](https://github.com/silasyeyiming/pixelaudit/releases) · [English](../README.md) · [简体中文](../README.zh-CN.md) · [MIT](../LICENSE) · [Third-party components](../THIRD_PARTY.md)
 
+## v0.3.0
+
+[Production formats](DEPLOYMENT.md) include common 8-bit three-channel JPEG, little-endian binary16 and signed INT8. PixelAudit checks encoded originals and measured pixels separately. INT8 code equality and declared per-tensor metadata remain independent. [Bounded workers and resident capture](PERFORMANCE.md) are optional. A resident capture also runs an isolated one-image witness for each sample.
+
+新增 Linux ARM64 GNU 原生包。JPEG 同字节不能保证解码相同。FP16 按原精度读取，INT8 比较原码并独立检查量化参数。默认仍为串行与逐图隔离。常驻采集包含逐图独立复验，可能更慢。
+
 ## v0.2.0
 
 New scripts can use [`--json=2`](JSON.md) to find rare batch outcomes and inspect their measured facts. [Explicit input policies](POLICY.md) support normalized FP32 and matched NCHW or NHWC. Keep the old policy for existing [0,1] runs. Rebuild both rounds from raw records when changing engine versions.
@@ -19,6 +25,7 @@ The first-use report now separates measured differences, checks by side and miss
 | Release asset | Contents · 适用场景 |
 |---|---|
 | `pixelaudit-<version>-linux-x86_64-gnu.tar.gz` | Native Linux CLI, practice NPY pair, `START.md`, licenses, build record and checksums · Linux x86_64 GNU，按 Ubuntu 24.04 环境构建 |
+| `pixelaudit-<version>-linux-aarch64-gnu.tar.gz` | Native Linux ARM64 GNU CLI with the same practice data and notices · Ubuntu 24.04 ARM64，非通用嵌入式镜像 |
 | `pixelaudit-<version>-source.tar.gz` | Locked source, tests, contracts, examples and documentation · 源码、回归测试、采集示例和文档 |
 | `index.html` | Standalone bilingual [synthetic illustration](demo/index.html) · 断网也能查看原色、修复后结果和缺证状态 |
 | `LICENSE` and `SHA256SUMS` | License and SHA-256 list for custom assets · 授权与发行附件校验表 |
@@ -72,7 +79,7 @@ python3 -IB examples/y499.py --binary target/release/pixelaudit --out ../y499
 python3 -IB docs/demo/rebuild.py --binary target/release/pixelaudit --out ../index.html
 ```
 
-For native packaging on Linux x86_64 GNU, use the same toolchain, including its standard-library notices, for both commands. 原生打包请保持同一工具链，包含 Rust 标准库许可资料。
+For native packaging on Linux x86_64 GNU or ARM64 GNU (replace `x86_64` with `aarch64` for the latter), use the same toolchain, including its standard-library notices, for both commands. 原生打包请保持同一工具链，包含 Rust 标准库许可资料。
 
 ```sh
 bash scripts/public_build.sh ../pa-build x86_64-unknown-linux-gnu

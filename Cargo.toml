@@ -1,6 +1,6 @@
 [package]
 name = "pixelaudit"
-version = "0.2.0"
+version = "0.3.0"
 license = "MIT"
 edition = "2024"
 rust-version = "1.88"
@@ -12,11 +12,13 @@ clap = { version = "4.5", features = ["derive"] }
 crc32fast = "1"
 flate2 = "1"
 getrandom = "0.4"
+jpeg-decoder = { version = "0.3.2", default-features = false }
 png = "0.18"
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
+signal-hook = { version = "0.3.18", default-features = false }
 tempfile = "3"
 
 [profile.release]

@@ -147,12 +147,12 @@ fn diagnostic(command: &str, e: &Error) -> (&'static str, &'static str, &'static
             Cause::UnsupportedFormat if e.object == Some("--images") => (
                 "UNSUPPORTED_FORMAT",
                 "--images",
-                "请使用原始静态 RGB8 PNG，不含透明、动画或 EXIF。保留原件及其摘要。JPEG 转为 PNG 会建立新来源，不能用于核验原 JPEG。",
+                "请使用静态 RGB8 PNG（无透明、动画或 EXIF）或 8 位三通道基线或渐进 JPEG。避免转码，保留原件及其摘要。",
             ),
             Cause::UnsupportedFormat => (
                 "UNSUPPORTED_FORMAT",
                 "array",
-                "检查 NPY 1.0、C 顺序、|u1 或小端 <f4。保留原始数组及其摘要，使用受支持的采集格式。",
+                "检查 NPY 1.0、C 顺序、|u1、|i1 或小端 <f4、<f2。保留原始数组及其摘要，使用受支持的采集格式。",
             ),
             Cause::UnsupportedLayout => (
                 "UNSUPPORTED_LAYOUT",
@@ -189,7 +189,7 @@ fn diagnostic(command: &str, e: &Error) -> (&'static str, &'static str, &'static
             return (
                 "SOURCE_MISMATCH",
                 "--images",
-                "找回与套件摘要、尺寸一致的 PNG 原件后重新采集。",
+                "找回与套件摘要、编码尺寸和方向声明一致的 PNG 或 JPEG 原件后重新采集。",
             );
         }
         Failure::CaptureFailed if e.code == Code::Missing && e.object.is_some() => {

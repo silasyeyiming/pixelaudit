@@ -1,4 +1,4 @@
-//! Optional static PNG checks for archived runs. A declaration, a readable
+//! Optional original image checks for archived runs. A declaration, a readable
 //! file and permission to compare the pair are three different facts.
 use crate::{
     error::{Code, Result, require},
@@ -28,6 +28,18 @@ pub struct Audit {
 #[serde(deny_unknown_fields)]
 pub struct Original {
     pub sample: usize,
+    #[serde(
+        default,
+        deserialize_with = "format::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub jpeg: Option<format::Jpeg>,
+    #[serde(
+        default,
+        deserialize_with = "format::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub jpeg_match: Option<bool>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub sha256: Option<String>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -79,6 +91,8 @@ pub enum Reason {
     Io,
     Limit,
     InvalidPng,
+    InvalidJpeg,
+    JpegMismatch,
     SizeMismatch,
     HashMismatch,
     SourceMismatch,
@@ -86,7 +100,9 @@ pub enum Reason {
 
 impl Original {
     pub fn file_ok(&self) -> bool {
-        self.suite_match == Some(true) && self.size_match == Some(true)
+        self.suite_match == Some(true)
+            && self.size_match == Some(true)
+            && self.jpeg_match != Some(false)
     }
 
     pub fn verified(&self) -> bool {
@@ -98,6 +114,8 @@ impl Original {
             Some(Reason::SizeMismatch)
         } else if self.suite_match == Some(false) {
             Some(Reason::HashMismatch)
+        } else if self.jpeg_match == Some(false) {
+            Some(Reason::JpegMismatch)
         } else if !self.verified() {
             Some(Reason::SourceMismatch)
         } else {
@@ -112,6 +130,10 @@ impl Original {
             || self.suite_match.is_some() != read
             || self.wh.is_some() != decoded
             || self.size_match.is_some() != decoded
+            || self.jpeg.is_some() != self.jpeg_match.is_some()
+            || self
+                .jpeg
+                .is_some_and(|j| !j.valid() || Some(j.encoded_wh) != self.wh)
             || self.wh.is_some_and(|wh| !format::valid_wh(wh))
             || self.sha256.as_ref().is_some_and(|s| !format::valid_hash(s))
         {
@@ -135,7 +157,10 @@ impl Original {
                         | Reason::Limit
                 )
             ),
-            Some(false) => matches!(self.reason, Some(Reason::InvalidPng | Reason::Limit)),
+            Some(false) => matches!(
+                self.reason,
+                Some(Reason::InvalidPng | Reason::InvalidJpeg | Reason::Limit)
+            ),
             Some(true) => self.reason == self.mismatch(),
         }
     }
@@ -157,8 +182,15 @@ impl Audit {
                 "原件核对的序号或证据矛盾",
             )?;
             if let Some(hash) = &c.sha256 {
+                // The same bytes can be valid under one requested codec
+                // and invalid under the other. Keep the valid case and
+                // quarantine the mislabeled copy, without weakening the
+                // consistency check between uses of the same codec.
+                let jpeg = c.jpeg.is_some() || c.reason == Some(Reason::InvalidJpeg);
                 require(
-                    decoded.insert(hash, c.wh).is_none_or(|wh| wh == c.wh),
+                    decoded
+                        .insert((hash, jpeg), (c.wh, c.jpeg))
+                        .is_none_or(|previous| previous == (c.wh, c.jpeg)),
                     Code::Schema,
                     "相同原件字节的解码结果不一致",
                 )?;
@@ -181,7 +213,7 @@ fn inventory(root: &Root, suite: &Suite) -> Result<(BTreeMap<String, Entry>, usi
     let mut folded = BTreeMap::new();
     let mut exact = BTreeSet::new();
     for sample in &suite.cases {
-        let name = format!("{}.png", sample.id);
+        let name = sample.original_name();
         folded
             .entry(name.to_ascii_lowercase())
             .and_modify(|entry: &mut Entry| entry.ambiguous = true)
@@ -238,19 +270,23 @@ fn check(
     candidate: Option<&Trace>,
 ) -> Original {
     // Decode exactly the hashed bytes, including when a digest disagrees.
-    let (sha256, wh, reason) = match bytes {
-        Err(reason) => (None, None, Some(reason)),
+    let (sha256, wh, jpeg, reason) = match bytes {
+        Err(reason) => (None, None, None, Some(reason)),
         Ok(bytes) => {
             let hash = Some(storage::sha(&bytes));
-            match images::dimensions(&bytes) {
-                Ok(wh) => (hash, Some(wh), None),
-                Err(e) if e.code == Code::Limit => (hash, None, Some(Reason::Limit)),
-                Err(_) => (hash, None, Some(Reason::InvalidPng)),
+            let is_jpeg = expected.jpeg.is_some();
+            match images::metadata(&bytes, is_jpeg) {
+                Ok((wh, jpeg)) => (hash, Some(wh), jpeg, None),
+                Err(e) if e.code == Code::Limit => (hash, None, None, Some(Reason::Limit)),
+                Err(_) if is_jpeg => (hash, None, None, Some(Reason::InvalidJpeg)),
+                Err(_) => (hash, None, None, Some(Reason::InvalidPng)),
             }
         }
     };
     let mut c = Original {
         sample,
+        jpeg,
+        jpeg_match: jpeg.map(|actual| Some(actual) == expected.jpeg),
         decoded: sha256.as_ref().map(|_| wh.is_some()),
         wh,
         size_match: wh.map(|wh| wh == expected.wh),
@@ -276,7 +312,7 @@ pub fn verify(
     let (inventory, extra) = inventory(&root, suite)?;
     let mut cases = Vec::with_capacity(suite.cases.len());
     for (index, sample) in suite.cases.iter().enumerate() {
-        let name = format!("{}.png", sample.id);
+        let name = sample.original_name();
         let entry = &inventory[&name.to_ascii_lowercase()];
         cases.push(check(
             index + 1,

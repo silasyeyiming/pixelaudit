@@ -2,6 +2,8 @@
 //! packages and JSON files never name an executable. Each launch must write
 //! new challenge-bound files in its own empty directory.
 mod observed;
+mod resident;
+pub(crate) use resident::check as check_interrupted;
 pub(crate) mod space;
 
 use crate::{
@@ -56,12 +58,17 @@ pub struct Source {
     #[arg(skip)]
     quiet: bool,
     #[arg(skip)]
+    pub(crate) resident: bool,
+    #[arg(skip)]
     confirmed: Option<String>,
     #[arg(skip)]
     scope: Option<CaptureScope>,
 }
 #[derive(Args)]
 pub struct Capture {
+    /// 仅适用于明确支持 resident/1 协议、确定性且可信的采集器。每端另以独立进程逐图复查，核对状态漂移
+    #[arg(long)]
+    pub resident: bool,
     #[arg(long)]
     pub suite: PathBuf,
     #[arg(long)]
@@ -82,6 +89,7 @@ impl Source {
             producer,
             timeout,
             quiet: false,
+            resident: false,
             confirmed: None,
             scope: None,
             layout: Layout::Nchw,
@@ -139,6 +147,10 @@ pub struct Identity {
     pub program_sha256: String,
     pub job: Option<Job>,
     pub cases: Vec<Receipt>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resident_check: Option<Receipt>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resident_replays: Vec<Receipt>,
 }
 impl Identity {
     const CI_PREFIX: &'static str = "ci-live-";
@@ -156,6 +168,37 @@ impl Identity {
     }
 
     pub fn run_id(&self) -> Result<String> {
+        if let Some(check) = &self.resident_check {
+            let order = resident::verification(&self.cases);
+            let mut seen: BTreeSet<_> = self.cases.iter().map(|r| r.challenge.clone()).collect();
+            let mut matches = |c: &Receipt, i: usize| {
+                self.cases.get(i).is_some_and(|r| {
+                    c.id == r.id
+                        && c.source_sha256 == r.source_sha256
+                        && c.model_input_sha256 == r.model_input_sha256
+                        && valid_hash(&c.challenge)
+                        && seen.insert(c.challenge.clone())
+                })
+            };
+            require(
+                self.job.is_none()
+                    && matches(check, 0)
+                    && order.len() == self.resident_replays.len()
+                    && self
+                        .resident_replays
+                        .iter()
+                        .zip(order)
+                        .all(|(c, i)| matches(c, i)),
+                Code::Hash,
+                "常驻采集换序复验凭据不匹配",
+            )?;
+        } else {
+            require(
+                self.resident_replays.is_empty(),
+                Code::Hash,
+                "采集复验凭据缺失",
+            )?;
+        }
         let hash = storage::sha(&storage::json(self)?);
         let prefix = if self.job.is_some() {
             Self::CI_PREFIX
@@ -203,7 +246,7 @@ pub(crate) fn inputs(images: &Path, suite: &Suite) -> Result<BTreeMap<String, Pa
         require(
             storage::open_file(&path)?.metadata()?.len() <= MAX_ARRAY as u64,
             Code::Limit,
-            "单个 PNG 超过 256 MiB",
+            "单个图像 超过 256 MiB",
         )?;
         lookup.entry(fingerprint(&path)?).or_default().push(path);
     }
@@ -212,7 +255,7 @@ pub(crate) fn inputs(images: &Path, suite: &Suite) -> Result<BTreeMap<String, Pa
         let file = lookup
             .get_mut(&sample.source_sha256)
             .and_then(Vec::pop)
-            .ok_or_else(|| Code::SourceMismatch.err(format!("找不到原始 PNG · {}", sample.id)))?;
+            .ok_or_else(|| Code::SourceMismatch.err(format!("找不到原始图像 · {}", sample.id)))?;
         result.insert(sample.id.clone(), file);
     }
     require(
@@ -241,7 +284,8 @@ fn launch(
     let mut child = command
         // Isolate this producer and its workers from the caller and other jobs.
         .process_group(0)
-        .env("PIXELAUDIT_INPUT", work.join("source.png"))
+        .env_remove("PIXELAUDIT_RESIDENT")
+        .env("PIXELAUDIT_INPUT", work.join(sample.input_name()))
         .env("PIXELAUDIT_OUTPUT", work.join("snapshots"))
         .env("PIXELAUDIT_CHALLENGE", nonce)
         .env("PIXELAUDIT_CASE", &sample.id)
@@ -254,14 +298,16 @@ fn launch(
         })
         .spawn()?;
     loop {
-        if let Some(status) = child.try_wait()? {
+        if let Some(status) = resident::reap(&mut child)? {
             return require(
                 status.success(),
                 Code::Io,
                 &format!("{} 采集程序退出异常 · {status}", sample.id),
             );
         }
-        if start.elapsed() >= Duration::from_secs(source.timeout.into()) {
+        if resident::check().is_err()
+            || start.elapsed() >= Duration::from_secs(source.timeout.into())
+        {
             // The group leader is our own unreaped child, so the PID cannot
             // be reused. Killing only a shell could leave the actual model
             // running and connected to CI's stderr after this timeout.
@@ -270,6 +316,7 @@ fn launch(
                 let _ = child.kill();
             }
             let _ = child.wait();
+            resident::check()?;
             return Err(Code::Io
                 .err(format!("{} 采集超时", sample.id))
                 .at(crate::error::Failure::CaptureTimeout));
@@ -300,6 +347,7 @@ fn members(snapshots: &Path, nonce: &str) -> Result<BTreeSet<String>> {
                     | "letterbox.npy"
                     | "model_input.npy"
                     | "geometry.json"
+                    | "quantization.json"
                     | "receipt.txt"
             ),
             Code::Schema,
@@ -374,6 +422,8 @@ fn collected(
         program_sha256,
         suite_sha256: suite_sha256.clone(),
         job: build.map(|b| b.0),
+        resident_check: None,
+        resident_replays: vec![],
         cases: vec![],
     };
     let mut cases = vec![];
@@ -385,26 +435,57 @@ fn collected(
         std::env::temp_dir()
     };
     fs::create_dir(output.path().join("data"))?;
-    for (index, sample) in suite.cases.iter().enumerate() {
+    let mut worker = source
+        .resident
+        .then(|| resident::Worker::start(&program, source))
+        .transpose()?;
+    let n = suite.cases.len();
+    let mut seals = Vec::new();
+    let mut verify = Vec::new();
+    let mut step = 0;
+    loop {
+        resident::check()?;
+        let replay = step >= n;
+        if step == n && source.resident {
+            verify = resident::verification(&identity.cases);
+        }
+        let (index, seq) = if !replay {
+            (step, step)
+        } else if !source.resident || step > n + verify.len() {
+            break;
+        } else if step == n {
+            (0, n) // same-process drift check
+        } else {
+            let pos = step - n - 1;
+            if let Some(old) = worker.take() {
+                old.finish()?;
+            }
+            (verify[pos], 0)
+        };
+        step += 1;
+        let sample = &suite.cases[index];
         let work = tempfile::Builder::new()
             .prefix("pa-live-")
             .tempdir_in(&temp_dir)?;
-        let png = work.path().join("source.png");
+        let png = work.path().join(sample.input_name());
         let snapshots = work.path().join("snapshots");
         fs::create_dir(&snapshots)?;
         let source_bytes = {
             let data = storage::bounded(storage::open_file(&paths[&sample.id])?, MAX_ARRAY)?;
             require(
-                storage::sha(&data) == sample.source_sha256
-                    && images::dimensions(&data)? == sample.wh,
+                storage::sha(&data) == sample.source_sha256 && images::matches(sample, &data)?,
                 Code::SourceMismatch,
-                "PNG 原件或尺寸与套件不同",
+                "原件、尺寸或 JPEG 元数据与套件不同",
             )?;
             fs::write(&png, &data)?;
             data.len() as u64
         };
         let nonce = challenge()?;
-        launch(&program, sample, &nonce, work.path(), source)?;
+        if let Some(worker) = worker.as_mut() {
+            worker.request(seq, sample, &nonce, source, &png, &snapshots)?;
+        } else {
+            launch(&program, sample, &nonce, work.path(), source)?;
+        }
         require(
             fingerprint(&png)? == sample.source_sha256,
             Code::SourceMismatch,
@@ -440,6 +521,20 @@ fn collected(
         } else {
             None
         };
+        let mut quantization_bytes = 0;
+        let quantization = if members.contains("quantization.json") {
+            let bytes = storage::bounded(
+                storage::open_file(&snapshots.join(format!("{nonce}.quantization.json")))?,
+                1024,
+            )?;
+            receipt("quantization.json", &bytes);
+            quantization_bytes = bytes.len() as u64;
+            let q = storage::parse::<Quantization>(&bytes)?;
+            require(q.valid(), Code::Schema, "INT8 量化 scale 必须为正有限值")?;
+            Some(q)
+        } else {
+            None
+        };
         let before = budget;
         let mut read = |stage: Stage| -> Result<Option<Meta>> {
             let name = format!("{}.npy", stage.name());
@@ -452,16 +547,31 @@ fn collected(
                 (Layout::Hwc, source.image_channels)
             };
             let a = Array::open(&snapshots.join(format!("{nonce}.{name}")), Some(layout))?;
+            let quantization = if stage == Stage::ModelInput {
+                quantization
+            } else {
+                None
+            };
+            require(
+                quantization.is_none() || a.dtype == Dtype::I8,
+                Code::Schema,
+                "量化元数据仅适用于 INT8 输入",
+            )?;
             receipt(&name, a.file_bytes());
-            budget += a.file_bytes().len() as u64;
+            if !replay {
+                budget += a.file_bytes().len() as u64;
+            }
             require(budget <= MAX_TOTAL, Code::Limit, "采集超过单端 16 GiB")?;
             let file = format!("data/{index:04}-{name}");
-            output.write(&file, a.file_bytes())?;
+            if !replay {
+                output.write(&file, a.file_bytes())?;
+            }
             Ok(Some(Meta {
                 file,
                 sha256: a.hash(),
                 shape: a.shape,
                 dtype: a.dtype,
+                quantization,
                 layout,
                 channels,
             }))
@@ -482,6 +592,34 @@ fn collected(
             Code::Hash,
             "快照与本次采集回执不符，请核对输出并使用配套的 Live v2 适配器",
         )?;
+        let receipt = Receipt {
+            id: sample.id.clone(),
+            source_sha256: sample.source_sha256.clone(),
+            challenge: nonce,
+            model_input_sha256: stages
+                .model_input
+                .as_ref()
+                .ok_or_else(|| Code::Missing.err("未捕获模型输入"))?
+                .sha256
+                .clone(),
+        };
+        if source.resident {
+            let seal = storage::sha(&storage::json(&(&stages, geometry))?);
+            if replay {
+                require(
+                    seals.get(index) == Some(&seal),
+                    Code::Hash,
+                    "常驻采集重放结果不一致，可能存在状态污染。请用默认逐图进程重新采集",
+                )?;
+                if step == n + 1 {
+                    identity.resident_check = Some(receipt);
+                } else {
+                    identity.resident_replays.push(receipt);
+                }
+                continue;
+            }
+            seals.push(seal);
+        }
         if let Some(mode) = pair_mode {
             let npy_bytes = budget - before;
             inventory.add(
@@ -489,21 +627,19 @@ fn collected(
                 &stages,
                 geometry.is_some(),
                 npy_bytes,
-                source_bytes + geometry_bytes + npy_bytes + bytes.len() as u64,
+                source_bytes + geometry_bytes + quantization_bytes + npy_bytes + bytes.len() as u64,
             );
         }
-        identity.cases.push(Receipt {
-            id: sample.id.clone(),
-            source_sha256: sample.source_sha256.clone(),
-            challenge: nonce,
-            model_input_sha256: stages.model_input.as_ref().unwrap().sha256.clone(),
-        });
+        identity.cases.push(receipt);
         cases.push(Trace {
             id: sample.id.clone(),
             source_sha256: sample.source_sha256.clone(),
             geometry,
             stages,
         });
+    }
+    if let Some(worker) = worker {
+        worker.finish()?;
     }
     require(
         fingerprint(&source.program)? == identity.program_sha256,
@@ -533,6 +669,11 @@ fn collected(
 }
 #[derive(Args)]
 pub struct Pair {
+    /// 仅适用于明确支持 resident/1 协议、确定性且可信的采集器。每端另以独立进程逐图复查，核对状态漂移
+    #[arg(long)]
+    pub resident: bool,
+    #[command(flatten)]
+    parallel: crate::compare::Parallel,
     /// 采集和报告全部落盘后，输出单条可核查 JSON，省略 HTML
     #[arg(long, value_enum, num_args=0..=1, default_missing_value="1", require_equals=true, conflicts_with = "preview")]
     pub answer: Option<crate::AnswerVersion>,
@@ -591,6 +732,9 @@ impl Pair {
                     e
                 }
             })?;
+        if plan.cases.iter().any(|s| s.jpeg.is_some()) && (self.summary || self.answer.is_some()) {
+            return Err(crate::machine::unsupported());
+        }
         let mode = if self.full { Mode::Full } else { Mode::Input };
         let space = space::Space::plan(
             &self.images,
@@ -649,6 +793,7 @@ impl Pair {
             )?;
             src.confirmed = Some(sha);
             src.quiet = quiet;
+            src.resident = self.resident;
             src.scope = self.capture_scope;
             Ok(())
         };
@@ -684,6 +829,7 @@ impl Pair {
         }
         let records = [ref_record, cand_record];
         let compare = crate::Compare {
+            parallel: self.parallel,
             answer: self.answer,
             summary: self.summary,
             handoff: false,

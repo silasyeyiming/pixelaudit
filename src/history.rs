@@ -17,6 +17,7 @@ pub enum Request {
     Run(PathBuf, Option<String>),
 }
 pub struct Inputs<'a> {
+    pub parallel: compare::Parallel,
     pub suite: &'a Path,
     pub policy: &'a Path,
     pub reference: &'a Path,
@@ -140,6 +141,7 @@ impl Request {
                     inputs.reference,
                     &dir,
                     compare::Options {
+                        parallel: inputs.parallel,
                         redact_logs: inputs.private,
                         sample: inputs.sample,
                         preview_case: inputs.preview_case,

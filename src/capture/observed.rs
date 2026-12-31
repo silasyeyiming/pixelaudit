@@ -51,8 +51,13 @@ impl Inventory {
             missing_required.push("geometry");
         }
         let npy_files = received.len();
-        // One copied PNG, one receipt and optionally the geometry document.
-        let temporary_files = npy_files + 2 + usize::from(geometry);
+        // One original, one receipt, plus any measured geometry and
+        // challenge-bound quantization declaration.
+        let quantized = stages
+            .model_input
+            .as_ref()
+            .is_some_and(|m| m.quantization.is_some());
+        let temporary_files = npy_files + 2 + usize::from(geometry) + usize::from(quantized);
         if mode == Mode::Input && (npy_files > 1 || geometry) {
             self.cases_with_extra_exports += 1;
         }
@@ -80,7 +85,7 @@ impl Inventory {
 
     pub(super) fn display(&self, side: &str, mode: Mode) {
         eprintln!(
-            "{side}实收 NPY {} 件，{} 字节。临时 PNG、快照和回执合计 {} 字节。",
+            "{side}实收 NPY {} 件，{} 字节。临时原件、快照和回执合计 {} 字节。",
             self.npy_files, self.npy_bytes, self.temporary_bytes,
         );
         if mode == Mode::Input && self.cases_with_extra_exports > 0 {

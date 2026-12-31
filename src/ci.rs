@@ -285,7 +285,9 @@ impl Ci {
         let (policy, policy_sha256) =
             storage::read_json::<Policy>(&self.policy).map_err(|e| e.object("--policy"))?;
         policy.validate(&spec).map_err(|e| e.object("--policy"))?;
-        if policy.schema > 1 && (self.answer.is_some() || self.json == Some(None)) {
+        if (policy.schema > 1 || spec.cases.iter().any(|c| c.jpeg.is_some()))
+            && (self.answer.is_some() || self.json == Some(None))
+        {
             return Err(crate::machine::unsupported());
         }
         let ref_sha256 = capture::fingerprint(&self.reference.join("run.json"))
@@ -368,6 +370,7 @@ impl Ci {
             capture,
         };
         let compare = Compare {
+            parallel: Default::default(),
             summary: false,
             answer: self.answer,
             handoff: false,

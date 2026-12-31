@@ -1,7 +1,7 @@
 //! Experimental diagnostics. Probe results cannot be converted to a PASS.
 use crate::{
     error::{Code, Result, require},
-    format::{Dtype, Layout, Wh},
+    format::{Layout, Wh},
     images,
     npy::Array,
     storage,
@@ -179,7 +179,7 @@ pub(crate) const ORDERS: [(&str, [usize; 3]); 6] = [
 /// and different. An order maps each reference channel to a candidate channel.
 /// Evaluate against every element; a matching permutation is not a diagnosis.
 pub fn matching_orders(a: &Array, b: &Array, atol: f64, rtol: f64) -> Vec<[usize; 3]> {
-    let (atol, rtol) = if a.dtype == Dtype::U8 {
+    let (atol, rtol) = if !a.dtype.is_float() {
         (0., 0.)
     } else {
         (atol, rtol)

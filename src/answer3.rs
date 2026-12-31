@@ -169,6 +169,11 @@ pub fn project(input: &Input<'_>, q: Query) -> Result<Value> {
         "coordinates":"[x,y,c] zero-based. valid_xyxy_exclusive ends before x2,y2",
         "tolerance":"uint8 exact. float32 over iff abs(cand-ref) > atol + rtol * abs(ref)"
     });
+    if crate::machine::extended(input.report) {
+        out["where"]["tolerance"] = json!(
+            "uint8 and signed int8 raw codes exact. float16 and float32 over iff abs(cand-ref) > atol + rtol * abs(ref). Dequantized values are diagnostic only."
+        );
+    }
     out["scope_note"] = json!(
         "仅核所列阶段。合成通过仅限演示。同端连续性、跨阶段传播、模型效果均未核。相同问题码不证明同源，旧项未再观察到不证明修复有效。"
     );

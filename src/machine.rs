@@ -53,6 +53,12 @@ pub fn request() -> Option<&'static str> {
 
 pub fn extended(r: &Report) -> bool {
     r.policy.schema > 1
+        || r.cases.iter().any(|case| {
+            case.jpeg.is_some()
+                || crate::format::STAGES
+                    .iter()
+                    .any(|&name| case.stages.get(name).observed_dtypes.is_some())
+        })
 }
 pub fn unsupported() -> Error {
     Code::Schema

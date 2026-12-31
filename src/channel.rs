@@ -178,8 +178,8 @@ pub fn trial(a: &Array, b: &Array, atol: f64, rtol: f64) -> Value {
     let [w, h] = a.wh;
     let n = w * h;
     let (atol, rtol, mut scale) = match a.dtype {
-        Dtype::U8 => (0., 0., 255_f64),
-        Dtype::F32 => (atol, rtol, 1_f64),
+        Dtype::U8 | Dtype::I8 => (0., 0., 255_f64),
+        Dtype::F32 | Dtype::F16 => (atol, rtol, 1_f64),
     };
     let mut rows = ORDERS.map(|(_, order)| Row {
         order,
@@ -189,7 +189,7 @@ pub fn trial(a: &Array, b: &Array, atol: f64, rtol: f64) -> Value {
     for p in 0..n {
         let r = [0, 1, 2].map(|c| a.value(p, c));
         let v = [0, 1, 2].map(|c| b.value(p, c));
-        if a.dtype == Dtype::F32 {
+        if a.dtype.is_float() {
             for x in r.into_iter().chain(v) {
                 if !x.is_finite() {
                     return unavailable("NONFINITE");

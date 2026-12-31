@@ -278,6 +278,7 @@ impl Output {
         Ok(())
     }
     pub fn commit(self) -> Result<()> {
+        crate::capture::check_interrupted()?;
         unix::renameat_with(
             CWD,
             self.tmp.path(),
