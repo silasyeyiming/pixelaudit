@@ -20,12 +20,24 @@
       }
     return list;
   }
+  // Preserve half subnormals and signed zero. Decode on demand rather
+  // than inflating every image into a second FP32 backing array.
+  const halfScale = Array.from({length: 31}, (_, e) => 2 ** (Math.max(1, e) - 25));
+  function binary16(bits) {
+    const exponent = (bits >>> 10) & 31;
+    if (exponent === 31) throw Error("nonfinite half preview");
+    const magnitude = ((bits & 1023) + (exponent ? 1024 : 0)) * halfScale[exponent];
+    return bits & 32768 ? -magnitude : magnitude;
+  }
   // Keep decoding separate from interpolation, color mapping and overlays.
   async function readPixels(record) {
     const { dtype, layout, wh, channels, data, encoding, palette } = record.pixels,
       [w, h] = wh,
       n = w * h;
     const bytes = await inflate(data);
+    if ((encoding === "delta8" && dtype !== "|u1") || (encoding === "indexed32" && dtype !== "<f4") ||
+        (encoding !== undefined && !["delta8", "indexed32"].includes(encoding)))
+      throw Error("invalid preview transform");
     let values;
     if (encoding === "delta8" || encoding === "indexed32") {
       const packed = new Uint8Array(bytes),
@@ -38,10 +50,16 @@
         for (let i = 0; i < words.length; i++) words[i] = palette[packed[i]];
         values = new Float32Array(words.buffer);
       } else values = packed;
-    } else values = dtype === "<f4" ? new Float32Array(bytes) : new Uint8Array(bytes);
-    if (values.length !== 6 * n) throw new Error("data length");
-    const read = (side, p, c) => values[3 * n * side + (layout === "NCHW" ? c * n + p : 3 * p + c)];
-    return { dtype, wh, channels, w, h, n, values, read };
+    } else if (dtype === "<f4") values = new Float32Array(bytes);
+    else if (dtype === "|u1") values = new Uint8Array(bytes);
+    else if (dtype === "|i1") values = new Int8Array(bytes);
+    else if (dtype === "<f2") values = new DataView(bytes);
+    else throw Error("invalid preview dtype");
+    const half = dtype === "<f2";
+    if ((half ? values.byteLength / 2 : values.length) !== 6 * n) throw Error("data length");
+    const at = half ? i => binary16(values.getUint16(2 * i, true)) : i => values[i];
+    const read = (side, p, c) => at(3 * n * side + (layout === "NCHW" ? c * n + p : 3 * p + c));
+    return { dtype, wh, channels, w, h, n, at, read };
   }
 
   // policy.schema and report.schema have distinct meanings. The latter

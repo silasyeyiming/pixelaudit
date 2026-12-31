@@ -62,13 +62,19 @@ impl Counts {
 }
 // Preserve the typed, bounded declaration actually consumed by the engine.
 // No file name, user metadata or raw array value is retained here.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Declaration {
     pub dtype: Dtype,
     pub layout: Layout,
     pub channels: Channels,
     pub shape: Vec<usize>,
+    #[serde(
+        default,
+        deserialize_with = "crate::format::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub quantization: Option<crate::format::Quantization>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -106,6 +112,7 @@ impl Audit {
                             layout: m.layout,
                             channels: m.channels,
                             shape: m.shape.clone(),
+                            quantization: m.quantization,
                         })
                     });
                     (
@@ -378,6 +385,9 @@ impl Audit {
                             Mark::Absent if !skip => check(codes.contains(&Code::Missing))?,
                             Mark::Verified => check(!codes.iter().any(|k| {
                                 k.evidence()
+                                    && !(stage == Stage::ModelInput
+                                        && *k == Code::Missing
+                                        && d.quantization_missing(side))
                                     && !(stage == Stage::Letterbox
                                         && matches!(k, Code::Missing | Code::GeometryInvalid))
                             }))?,

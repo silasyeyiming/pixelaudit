@@ -21,11 +21,18 @@ def convert(src, dest, shape, layout, dtype, endian, strides, offset, trailing):
     )
     dims = dict(zip(layout, shape, strict=True))
     check(dims.get("N", 1) == 1 and dims["C"] == 3, "single three-channel input required")
+    formats = {
+        ("u8", "none"): "|u1",
+        ("i8", "none"): "|i1",
+        ("f16", "little"): "<f2",
+        ("f32", "little"): "<f4",
+        ("f32", "big"): ">f4",
+    }
     check(
-        (dtype, endian) in {("u8", "none"), ("f32", "little"), ("f32", "big")},
-        "specify little/big for f32 or none for u8",
+        (dtype, endian) in formats,
+        "specify little/big for f32, little for f16, or none for u8/i8",
     )
-    dt = np.dtype("u1" if dtype == "u8" else "<f4" if endian == "little" else ">f4")
+    dt = np.dtype(formats[dtype, endian])
     check(
         min(offset, trailing) >= 0 and all(v > 0 for v in strides),
         "only positive byte strides and nonnegative offsets supported",
@@ -59,7 +66,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("src", type=Path)
     parser.add_argument("dest", type=Path)
-    parser.add_argument("--dtype", choices=["u8", "f32"], required=True)
+    parser.add_argument("--dtype", choices=["u8", "i8", "f16", "f32"], required=True)
     parser.add_argument("--endian", choices=["none", "little", "big"], required=True)
     parser.add_argument("--layout", choices=["HWC", "NCHW", "NHWC"], required=True)
     for flag in ("shape", "strides"):

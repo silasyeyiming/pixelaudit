@@ -2525,3 +2525,15 @@ html[lang=en] .kicker { letter-spacing: .025em; }
   .nav-right > button {margin: 0;}
   html[lang=en] .total {max-width: 85px; font-size: 11px;}
 }
+
+#typed-evidence:not([hidden]) {
+  display: grid;
+  gap: 5px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+#typed-evidence strong:not(:first-child) { margin-top: 8px; }

@@ -47,9 +47,13 @@ fn next(r: &Report, i: usize, s: &Sources<'_>) -> String {
             Some(Alias) => "消除同名、大小写或硬链接歧义",
             Some(SizeMismatch) => "按套件核对原图宽高",
             Some(HashMismatch) => "按套件摘要找回未经重编码的原图",
+            Some(UnsafePath) if c.jpeg.is_some() => "改用常规 JPEG 文件，拒绝链接",
             Some(UnsafePath) => "改用常规 PNG 文件，拒绝链接",
             Some(InvalidPng) => "找回可完整解码的静态 RGB8 PNG",
+            Some(InvalidJpeg) => "找回完整的 8 位三通道基线或渐进 JPEG",
+            Some(JpegMismatch) => "按套件核对 JPEG 编码、尺寸与 EXIF 方向",
             Some(Limit) => "检查文件和像素数量是否超限",
+            _ if c.jpeg.is_some() => "按套件 ID 找回缺失或不可读的 JPEG",
             _ => "按套件 ID 找回缺失或不可读的 PNG",
         };
         return format!("请原件保管人{what}，再核两端来源。该例已隔离。");
@@ -94,7 +98,9 @@ fn action(r: &Report, s: &Sources<'_>) -> (Option<usize>, String) {
     }
     (
         None,
-        if r.originals.is_none() {
+        if r.originals.is_none() && r.cases.iter().any(|c| c.jpeg.is_some()) {
+            "请原件保管人按套件提供未改动的 JPEG 或 PNG，需核实物时用 --originals 重新比较。"
+        } else if r.originals.is_none() {
             "请原件保管人提供 PNG，需核实物时用 --originals 重新比较。"
         } else {
             "请交付人保留原件、策略与两端快照，另存交接索引摘要。"
@@ -252,6 +258,12 @@ fn facts(r: &Report, i: usize, s: &Sources<'_>) -> Value {
             row["ref_shape"] = json!(d.ref_shape);
             row["cand_shape"] = json!(d.cand_shape);
         }
+        if let Some(types) = d.observed_dtypes {
+            row["observed_dtypes"] = json!(types);
+        }
+        if let Some(q) = d.quantization {
+            row["quantization"] = json!(q);
+        }
         stages[key.name()] = row;
     }
     let mut v = json!({"sample":i+1,"status":c.status,"first_diff":c.first_diff,
@@ -259,6 +271,9 @@ fn facts(r: &Report, i: usize, s: &Sources<'_>) -> Value {
         "stages":stages,"attachments":s.audit.ledger(i),
         "original":r.originals.as_ref().map(|a|agent::original(&a.cases[i])),
         "next_step":next(r,i,s)});
+    if let Some(jpeg) = c.jpeg {
+        v["jpeg"] = json!(jpeg);
+    }
     if let Some((trials, _)) = s.trials {
         v["explain"] = trial(&trials["cases"][i]);
     }
@@ -293,6 +308,14 @@ pub fn project(r: &Report, s: Sources<'_>) -> Value {
         "limits":"首差仅为已有证据中的最早差异，跳过项未判定。试算相容不证明真实路径、责任端或模型精度。超差计数差不是修复率。快照不能为当前构建放行。",
         "convention":"模型输入 FP32 按 |C−R| > atol + rtol × |R|，试算仍用原参考 R。uint8 精确比较。[x,y,c] 从 0 起，并列峰按 y、x、c 先后取首个。"
     });
+    if let Some(input) = r.policy.model_input {
+        doc["model_input"] = json!(input);
+    }
+    if crate::machine::extended(r) {
+        doc["convention"] = json!(
+            "FP32 与 FP16 按 |C−R| > atol + rtol × |R| 判定。uint8 与 INT8 原码精确比较，反量化仅供诊断。[x,y,c] 从 0 起，并列峰按 y、x、c 先后取首个。"
+        );
+    }
     if let Some((_, hash)) = s.trials {
         doc["explain_sha256"] = json!(hash);
     }

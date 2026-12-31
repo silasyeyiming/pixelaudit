@@ -16,7 +16,7 @@ from . import public_inputs, verify_linux
 
 NATIVE = "aarch64-apple-darwin"
 EMULATED = "x86_64-unknown-linux-musl"
-GNU = {"x86_64-unknown-linux-gnu": ("x86_64", 62)}
+GNU = {"x86_64-unknown-linux-gnu": ("x86_64", 62), "aarch64-unknown-linux-gnu": ("aarch64", 183)}
 TARGETS = (NATIVE, EMULATED, *GNU)
 NOTICE_PREFIXES = ("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "CREDITS", "UNLICENSE")
 # Public synthetic examples are intentionally tiny, reproducible and fixed.

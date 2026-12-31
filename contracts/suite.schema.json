@@ -5,7 +5,8 @@
   "properties": {
     "schema": {
       "enum": [
-        1
+        1,
+        2
       ]
     },
     "suite_id": {
@@ -40,6 +41,9 @@
             },
             "minItems": 2,
             "maxItems": 2
+          },
+          "jpeg": {
+            "$ref": "#/$defs/jpeg"
           }
         },
         "required": [
@@ -59,5 +63,73 @@
     "kind",
     "cases"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "$defs": {
+    "jpeg": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coding",
+        "encoded_wh",
+        "exif_orientation"
+      ],
+      "properties": {
+        "coding": {
+          "enum": [
+            "baseline",
+            "progressive"
+          ]
+        },
+        "encoded_wh": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8192
+          }
+        },
+        "exif_orientation": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 8
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "schema": {
+        "const": 2
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "cases": {
+        "contains": {
+          "required": [
+            "jpeg"
+          ]
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "cases": {
+        "not": {
+          "contains": {
+            "required": [
+              "jpeg"
+            ]
+          }
+        }
+      }
+    }
+  }
 }

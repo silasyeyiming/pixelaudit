@@ -146,7 +146,11 @@ impl Input<'_> {
             "next_step":self.next()
         });
         if self.evidence["current"]["mode"] == "LIVE_PAIR" {
-            out["checks"]["live_sources"] = json!("PNG_BY_CONTENT");
+            out["checks"]["live_sources"] = json!(if r.cases.iter().any(|c| c.jpeg.is_some()) {
+                "IMAGE_BY_CONTENT"
+            } else {
+                "PNG_BY_CONTENT"
+            });
         }
         if read {
             out["read_status"] = json!("OK");

@@ -53,12 +53,25 @@ impl Facts {
     }
 }
 pub fn facts(a: &Array, range: Option<[f64; 2]>) -> Vec<Code> {
-    if a.dtype != Dtype::F32 {
-        return vec![];
-    }
     let mut f = Facts::default();
-    for &b in a.raw().as_chunks::<4>().0 {
-        f.observe(f32::from_le_bytes(b) as f64, range);
+    match a.dtype {
+        Dtype::U8 => (),
+        Dtype::I8 if range.is_none() => (),
+        Dtype::I8 => {
+            for &v in a.raw() {
+                f.observe(f64::from(v as i8), range);
+            }
+        }
+        Dtype::F16 => {
+            for &b in a.raw().as_chunks::<2>().0 {
+                f.observe(crate::npy::binary16(b), range);
+            }
+        }
+        Dtype::F32 => {
+            for &b in a.raw().as_chunks::<4>().0 {
+                f.observe(f32::from_le_bytes(b) as f64, range);
+            }
+        }
     }
     f.codes()
 }
@@ -73,8 +86,8 @@ pub fn measure(a: &Array, b: &Array, range: Option<[f64; 2]>, atol: f64, rtol: f
         };
     }
     let [w, h] = a.wh;
-    let range = range.filter(|_| a.dtype == Dtype::F32);
-    let (atol, rtol) = if a.dtype == Dtype::U8 {
+    let range = range.filter(|_| a.dtype != Dtype::U8);
+    let (atol, rtol) = if !a.dtype.is_float() {
         (0., 0.)
     } else {
         (atol, rtol)

@@ -1,10 +1,11 @@
 // Example preprocessing boundary. No model or third-party runtime is needed.
 #include <iostream>
 #include <pixelaudit.hpp>
+#include <pixelaudit_resident.hpp>
 #include <png.h>
 #include <vector>
 
-int main() try {
+static void produce() {
   pixelaudit::Live job;
   png_image img{};
   img.version = PNG_IMAGE_VERSION;
@@ -29,6 +30,10 @@ int main() try {
       input[c * n + i] = rgb[3 * i + channel] / 255.0f;
   }
   job.tensor(input.data(), input.size(), h, w);
+}
+
+int main() try {
+  pixelaudit::serve(produce);
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << "\n";

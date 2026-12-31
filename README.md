@@ -6,7 +6,7 @@ Compare the images and tensors two vision pipelines feed to a model. PixelAudit 
 
 ## Start with what you have
 
-Run one command from a verified **Linux x86_64 GNU** release directory. The binary needs no Rust, Python, network or model for these examples. Use a new output name each time.
+Run one command from a verified **Linux x86_64 or ARM64 GNU** release directory. The binary needs no Rust, Python, network or model for these examples. Use a new output name each time.
 
 | You have | Command | Open |
 |---|---|---|
@@ -21,6 +21,8 @@ Add `--lang en` before or after the command for English. The report has its own 
 **Building from source?** At the source root run `cargo build --release --locked` with Rust 1.88 or newer and a native linker. Then use the same commands, replacing the two practice filenames with `examples/start/ref.npy` and `examples/start/cand.npy`. The first build may need to download locked dependencies. [Download and rebuild guide](docs/PREVIEW.md)
 
 New automation uses [`--json=2`](docs/JSON.md). For normalized FP32 inputs or NHWC buffers, [declare an explicit policy](docs/POLICY.md).
+
+See [JPEG, FP16 and signed INT8](docs/DEPLOYMENT.md) for format limits and [batch options](docs/PERFORMANCE.md) for memory and repeated capture checks.
 
 ![English offline report. One resized image is a pixel shorter. The input has 640 affected pixels with a peak at x=320 and y=499.](docs/images/demo.png)
 

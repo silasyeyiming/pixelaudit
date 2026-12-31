@@ -42,7 +42,7 @@ def test_start_is_offline_and_shares_the_checked_commands(tmp_path, lang):
         assert route["command"] in page
         for value in route[lang].values():
             assert value in page
-    assert "0.2.0" in page and "alpha." not in page
+    assert "0.3.0" in page and "alpha." not in page
 
 
 def test_distributable_examples_recreate_without_writes_to_existing_files(tmp_path):
@@ -122,7 +122,7 @@ def test_side_specific_human_recovery(tmp_path, bad):
     path = tmp_path / "bad.npy"
     p = ["diff", "ref.npy", path]
     if bad == "dtype":
-        np.save(path, np.zeros((1, 3, 4, 6), dtype="<f2"))
+        np.save(path, np.zeros((1, 3, 4, 6), dtype=">f2"))
         cue = "NPY 1.0"
     elif bad == "ambiguous":
         np.save(path, np.zeros((1, 3, 4, 3), dtype="<f4"))

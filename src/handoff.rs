@@ -162,9 +162,12 @@ pub fn render(
         doc["target_wh"], doc["atol"], doc["rtol"]
     )
     .unwrap();
-    if report.policy.schema == 2 {
+    if crate::machine::extended(report) {
         let rule = serde_json::json!(report.policy.input());
         writeln!(out, "输入规范为 `{}`。\n", rule).unwrap();
+    }
+    if report.cases.iter().any(|c| c.jpeg.is_some()) {
+        out.push_str("JPEG 以编码宽高为准。原件核验不按 EXIF 旋转，不应用 ICC 色彩管理。解码阶段比较采集端实际提交的三通道像素，原件摘要一致不能证明解码结果一致。\n\n");
     }
     let by_side = &doc["attachments"]["by_side"];
     out.push_str("## 逐例核查\n\n");
@@ -198,6 +201,23 @@ pub fn render(
                 write!(input, " · {}，{}", m["different_elements"], peak(m)).unwrap();
             }
         }
+        if let Some(q) = model.get("quantization") {
+            write!(
+                input,
+                " · 量化 参考 {}，候选 {}",
+                text(&q["ref_status"]),
+                text(&q["cand_status"])
+            )
+            .unwrap();
+            if !q["dequantized_max_abs"].is_null() {
+                write!(
+                    input,
+                    " · 反量化峰值 {}（仅诊断）",
+                    q["dequantized_max_abs"]
+                )
+                .unwrap();
+            }
+        }
         let mut decision = text(&row["status"]).to_owned();
         if let Some(old) = row["previous_status"].as_str() {
             decision = format!("{old} → {decision} ({})", text(&row["change"]));
@@ -210,6 +230,22 @@ pub fn render(
         } else {
             text(&orig["reason"])
         };
+        let mut original = original.to_owned();
+        if let Some(jpeg) = row.get("jpeg") {
+            let orientation = jpeg["exif_orientation"]
+                .as_u64()
+                .map(|v| v.to_string())
+                .unwrap_or_else(|| "未声明".into());
+            write!(
+                original,
+                " · JPEG {} {}×{}，EXIF 方向 {}",
+                text(&jpeg["coding"]),
+                jpeg["encoded_wh"][0],
+                jpeg["encoded_wh"][1],
+                orientation
+            )
+            .unwrap();
+        }
         writeln!(
             out,
             "| #{} | {} | {} | {} | {} | {} |",
@@ -265,7 +301,7 @@ pub fn render(
     } else {
         ""
     };
-    if report.policy.schema == 2 {
+    if crate::machine::extended(report) {
         writeln!(
             out,
             "`pixelaudit inspect .{previous} --expect SHA256 --all --json=2`\n"

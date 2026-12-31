@@ -83,7 +83,7 @@ enum Command {
     /// 实验性探针，只描述相容候选，不改变正式判定
     #[command(subcommand)]
     Probe(probe::Probe),
-    /// 为一组静态 RGB8 PNG 生成不可变套件和两份策略
+    /// 为一组 RGB8 PNG 或三通道 JPEG 生成不可变套件和两份策略
     Init {
         #[arg(long)]
         images: PathBuf,
@@ -166,10 +166,10 @@ struct Diff {
     /// 显式声明候选数组物理布局，不转换原值
     #[arg(long, value_enum)]
     cand_layout: Option<Layout>,
-    /// FP32 绝对容差，uint8 始终精确比较
+    /// FP16 和 FP32 绝对容差。uint8 与 int8 原码始终精确比较
     #[arg(long, default_value_t = 0.0, value_parser=storage::number)]
     atol: f64,
-    /// FP32 相对容差，按参考值的绝对值计算
+    /// FP16 和 FP32 相对容差，按参考值的绝对值计算
     #[arg(long, default_value_t = 0.0, value_parser=storage::number)]
     rtol: f64,
     /// local 会将原始数组内嵌到 HTML，请勿直接分享
@@ -203,6 +203,8 @@ fn only_three(value: &str) -> std::result::Result<AnswerVersion, &'static str> {
 }
 #[derive(Args)]
 struct Compare {
+    #[command(flatten)]
+    parallel: compare::Parallel,
     /// 汇总全部样本，优先列出缺证和少数例外。仅写本地证据，按原序号用 inspect --summary 回查
     #[arg(long, conflicts_with_all=["answer","json","agent","handoff","sample","preview","preview_case","preview_budget_mib"])]
     summary: bool,
@@ -218,7 +220,7 @@ struct Compare {
     /// 读取同层 suite.json、policy.json、reference/、candidate/、originals/，启用原件核对与试算
     #[arg(long,conflicts_with_all=["suite","policy","reference","candidate","originals"])]
     batch: Option<PathBuf>,
-    /// 按套件 ID 验证静态 PNG 字节、解码、尺寸和两侧来源
+    /// 按套件 ID 验证 PNG 或 JPEG 原件字节、解码、尺寸和两侧来源
     #[arg(long)]
     originals: Option<PathBuf>,
     #[arg(long, required_unless_present = "batch")]
@@ -440,6 +442,7 @@ fn prepare_compare(
         .map(|source| {
             source.load(
                 history::Inputs {
+                    parallel: c.parallel,
                     suite: &suite,
                     policy: &policy,
                     reference: &reference,
@@ -472,6 +475,7 @@ fn prepare_compare(
         &reference,
         &candidate,
         compare::Options {
+            parallel: c.parallel,
             redact_logs: private,
             sample: c.sample,
             preview_case: focus.as_deref(),
@@ -835,12 +839,18 @@ fn prepare_compare(
                             );
                         }
                     }
+                } else if live && r.cases.iter().any(|c| c.jpeg.is_some()) {
+                    eprintln!(
+                        "现场已按套件核对图像内容摘要及两端采集绑定。JPEG 原件一致不能证明解码像素一致。"
+                    );
                 } else if live {
                     eprintln!(
                         "现场已按套件核对 PNG 内容摘要及两端采集绑定，未另按 ID.png 审计原件目录。"
                     );
                 } else if build.is_none() {
-                    eprintln!("未核原件 · 仅核对采集声明与套件，核实 PNG 请使用 --originals。");
+                    eprintln!(
+                        "未核原件 · 仅核对采集声明与套件，核实 PNG 或 JPEG 请使用 --originals。"
+                    );
                 }
                 if let Some(b) = &build {
                     eprintln!(
@@ -959,7 +969,7 @@ fn run(cmd: Command) -> Result<u8> {
             input_only,
         } => {
             let n = images::init(&images, &out, [width, height], input_only)?;
-            eprintln!("{n} PNG · {}", out.join("suite.json").display());
+            eprintln!("{n} 张图片 · {}", out.join("suite.json").display());
             Ok(0)
         }
         Command::Preflight(options) => options.run(),
@@ -983,6 +993,11 @@ fn run(cmd: Command) -> Result<u8> {
                     doc["layout_trial"] = trial;
                 }
                 return Ok(emit_agent(&doc, q.exit_code));
+            }
+            if (q.ref_dtype.extended() || q.cand_dtype.extended())
+                && (d.json.is_some() || d.agent || d.answer.is_some())
+            {
+                return Err(machine::unsupported());
             }
             if d.answer.is_some() {
                 let facts = answer3::quick(&q, &a, &b);
@@ -1111,10 +1126,11 @@ fn run(cmd: Command) -> Result<u8> {
             }
             Ok(q.exit_code)
         }
-        Command::Capture(c) => {
+        Command::Capture(mut c) => {
+            c.source.resident = c.resident;
             let record = capture::run(&c.suite, &c.images, &c.source, &c.out, None)?;
             eprintln!(
-                "{} PNG · {}",
+                "{} 张图片 · {}",
                 record.identity.cases.len(),
                 c.out.join("run.json").display()
             );

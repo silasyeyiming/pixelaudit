@@ -10,6 +10,10 @@ on:
         description: Independently frozen SHA-256 of the public x86_64 archive
         type: string
         required: true
+      aarch64:
+        description: Independently frozen SHA-256 of the public AArch64 archive
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -23,6 +27,8 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     name: Build ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
@@ -67,6 +73,8 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
     name: Verify ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25

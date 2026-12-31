@@ -32,9 +32,9 @@ pub struct Quick {
     pub compatible_candidate_orders: Vec<[usize; 3]>,
 }
 impl Quick {
-    /// Protocol 1 records the flags as supplied. Only FP32 uses them.
+    /// Protocol 1 records the flags as supplied. Only floating point arrays use them.
     pub fn effective_tolerances(&self) -> (f64, f64) {
-        if self.ref_dtype == Dtype::U8 && self.cand_dtype == Dtype::U8 {
+        if !self.ref_dtype.is_float() && !self.cand_dtype.is_float() {
             (0., 0.)
         } else {
             (self.atol, self.rtol)
@@ -74,6 +74,8 @@ pub fn diff(
     let [ref_sha256, cand_sha256] = hashes;
     let scan = metrics::measure(&a, &b, None, atol, rtol);
     let mut result = StageResult {
+        observed_dtypes: None,
+        quantization: None,
         status: Status::Skip,
         ref_shape: Some(a.shape.clone()),
         cand_shape: Some(b.shape.clone()),

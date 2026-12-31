@@ -105,7 +105,11 @@ def elf(binary, target):
     header = read("-h", "-l", "-d")
     versions = read("--version-info")
     expected = {
-        "x86_64-unknown-linux-gnu": ("Advanced Micro Devices X86-64", "/lib64/ld-linux-x86-64.so.2")
+        "x86_64-unknown-linux-gnu": (
+            "Advanced Micro Devices X86-64",
+            "/lib64/ld-linux-x86-64.so.2",
+        ),
+        "aarch64-unknown-linux-gnu": ("AArch64", "/lib/ld-linux-aarch64.so.1"),
     }[target]
     needed = sorted(set(re.findall(r"Shared library: \[([^\]]+)\]", header)))
     glibc = [

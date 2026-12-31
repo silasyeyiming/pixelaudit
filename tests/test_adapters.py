@@ -251,7 +251,7 @@ def test_offline_pack(tmp_path, fault):
     if fault == "extra":
         (folder / "bad.txt").touch()
     if fault == "invalid":
-        np.save(folder / "model_input.npy", np.zeros((1, 3, 4, 5), np.float16))
+        np.save(folder / "model_input.npy", np.zeros((1, 3, 4, 5), ">f2"))
     if fault == "trailing":
         with (folder / "decoded.npy").open("ab") as f:
             f.write(b"X")

@@ -6,7 +6,7 @@ Python 和 C++ 送入模型的数据一致吗？PixelAudit 在本地核对两端
 
 ## 按手头材料选一个入口
 
-在已核验的 **Linux x86_64 GNU** 预编译包解压目录运行。以下练习无需 Rust、Python、联网或模型。每次使用新的输出名。
+在已核验的 **Linux x86_64 或 ARM64 GNU** 预编译包解压目录运行。以下练习无需 Rust、Python、联网或模型。每次使用新的输出名。
 
 | 手头的材料 | 命令 | 打开结果 |
 |---|---|---|
@@ -21,6 +21,8 @@ Python 和 C++ 送入模型的数据一致吗？PixelAudit 在本地核对两端
 **使用源码时**，先在项目根目录用 Rust 1.88 或更高版本和本机链接器运行 `cargo build --release --locked`。首次构建可能需要联网获取锁定依赖。上表两份练习文件改用 `examples/start/ref.npy` 和 `examples/start/cand.npy`，其余命令不变。[下载与重建指南](docs/PREVIEW.md)
 
 新脚本使用 [`--json=2`](docs/JSON.md)。标准化 FP32 或 NHWC 输入请先[显式声明值域与布局](docs/POLICY.md)。
+
+使用新格式前请核对 [JPEG、FP16 与有符号 INT8 的限制](docs/DEPLOYMENT.md)。[批量选项](docs/PERFORMANCE.md)说明了内存预算和逐图复验的成本。
 
 ![中文版离线报告。两端缩放高度相差 1 像素，最终输入超差 640 像素，峰值在 x=320、y=499。](docs/images/row-zh.png)
 

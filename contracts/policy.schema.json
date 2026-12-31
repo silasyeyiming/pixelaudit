@@ -43,7 +43,11 @@
       "type": "object",
       "properties": {
         "dtype": {
-          "const": "<f4"
+          "enum": [
+            "<f4",
+            "<f2",
+            "|i1"
+          ]
         },
         "layout": {
           "enum": [
@@ -62,6 +66,25 @@
           "items": {
             "type": "number"
           }
+        },
+        "quantization": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "scale": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "zero_point": {
+              "type": "integer",
+              "minimum": -128,
+              "maximum": 127
+            }
+          },
+          "required": [
+            "scale",
+            "zero_point"
+          ]
         }
       },
       "required": [
@@ -70,7 +93,35 @@
         "channels",
         "value_range"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "dtype": {
+            "const": "|i1"
+          }
+        },
+        "required": [
+          "dtype"
+        ]
+      },
+      "then": {
+        "properties": {
+          "value_range": {
+            "items": {
+              "type": "integer",
+              "minimum": -128,
+              "maximum": 127
+            }
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "quantization"
+          ]
+        }
+      }
     }
   },
   "required": [
@@ -100,5 +151,36 @@
         "model_input"
       ]
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "model_input": {
+            "properties": {
+              "dtype": {
+                "const": "|i1"
+              }
+            },
+            "required": [
+              "dtype"
+            ]
+          }
+        },
+        "required": [
+          "model_input"
+        ]
+      },
+      "then": {
+        "properties": {
+          "atol": {
+            "const": 0
+          },
+          "rtol": {
+            "const": 0
+          }
+        }
+      }
+    }
+  ]
 }

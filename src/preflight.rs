@@ -77,7 +77,7 @@ enum Target {
         #[arg(long)]
         cand_program: Option<PathBuf>,
     },
-    /// 按 captured 套件核对 PNG 字节与尺寸。可选程序只读指纹
+    /// 按 captured 套件核对原件字节与编码尺寸。可选程序只读指纹
     Capture {
         #[arg(long)]
         images: PathBuf,
@@ -89,11 +89,10 @@ enum Target {
 }
 
 const DIFF: &str =
-    "NPY 1.0，C 顺序，|u1 或小端 <f4，单图三通道 HWC、NHWC 或 NCHW。原值比较，允许负值。";
-const RECORDS: &str = "套件、策略、独立双端记录。模型输入为 RGB <f4。策略 1 要求 NCHW [0,1]，策略 2 使用声明的布局与值域。完整模式另需 BGR HWC |u1 解码与画布及实测几何，resized 可选。";
-const LIVE: &str =
-    "静态 RGB8 PNG，无 EXIF、动画或透明。仅用已获授权、可读取 CPU 数组并遵守采集协议的程序。";
-const BACKUP: &str = "保留原件和 dtype。非 [0,1] 数据用 diff 原值核对或用策略 2 声明范围，禁止裁剪。FP16、Fortran、JPEG 原件均未开放，另采支持的 CPU 快照。转为 PNG 只建立新来源。";
+    "NPY 1.0，C 顺序，|u1、|i1 或小端 <f4、<f2，单图三通道 HWC、NHWC 或 NCHW。原值比较，允许负值。";
+const RECORDS: &str = "套件、策略、独立双端记录。旧策略为 RGB NCHW <f4 且在 [0,1]。策略 2 还可声明 NHWC、FP16、INT8 与自定义值域，INT8 原码精确比较。完整模式另需 BGR HWC |u1 解码与画布及实测几何，resized 可选。";
+const LIVE: &str = "静态 RGB8 PNG，无 EXIF、动画或透明。8 位三通道 JPEG (.jpg/.jpeg)，基线或渐进，按编码方向读取，不自动转向。仅用已获授权、可读取 CPU 数组并遵守采集协议的程序。";
+const BACKUP: &str = "保留原件和 dtype。用 diff 原值核对或显式声明输入策略，禁止裁剪。Fortran 顺序请按原类型重采连续的 CPU 快照。转为 PNG 只建立新来源。";
 
 fn program(path: Option<&Path>, name: &'static str) -> Result<Option<String>> {
     let Some(p) = path else { return Ok(None) };
@@ -240,9 +239,12 @@ fn evaluate(t: Option<Target>) -> Result<(&'static str, Value, &'static str)> {
             };
             Ok((
                 "pair",
-                json!({"ready":space.ready(),"mode":mode,"capture_scope":capture_scope,"space":space,
+                with_originals(
+                    json!({"ready":space.ready(),"mode":mode,"capture_scope":capture_scope,"space":space,
                 "suite_sha256":storage::sha(&storage::json(&suite)?),"capacity":budget,
                 "ref_program_sha256":a,"cand_program_sha256":b}),
+                    &suite,
+                ),
                 next,
             ))
         }
@@ -267,8 +269,7 @@ fn evaluate(t: Option<Target>) -> Result<(&'static str, Value, &'static str)> {
                     .map_err(|e| e.object("--images"))?;
                 require(
                     storage::sha(&bytes) == sample.source_sha256
-                        && images::dimensions(&bytes).map_err(|e| e.object("--images"))?
-                            == sample.wh,
+                        && images::matches(sample, &bytes).map_err(|e| e.object("--images"))?,
                     Code::SourceMismatch,
                     "原件或尺寸与套件不同",
                 )
@@ -276,12 +277,34 @@ fn evaluate(t: Option<Target>) -> Result<(&'static str, Value, &'static str)> {
             }
             Ok((
                 "capture",
-                json!({"ready":true,"samples":suite.cases.len(),"suite_sha256":digest,
+                with_originals(
+                    json!({"ready":true,"samples":suite.cases.len(),"suite_sha256":digest,
                 "program_sha256":program(exe.as_deref(),"--program")?}),
+                    &suite,
+                ),
                 "原件与套件一致。核实授权、程序及 CPU 读取边界后才运行 capture。",
             ))
         }
     }
+}
+
+pub(crate) fn with_originals(mut detail: Value, suite: &Suite) -> Value {
+    let count = suite.cases.iter().filter(|c| c.jpeg.is_some()).count();
+    if count != 0 {
+        detail["jpeg_samples"] = json!(count);
+    }
+    detail
+}
+
+pub(crate) fn extended(detail: &Value) -> bool {
+    detail.get("jpeg_samples").is_some()
+        || detail.get("model_input").is_some()
+        || ["ref", "cand"].iter().any(|&side| {
+            let value = &detail[side];
+            ["<f2", "|i1"]
+                .iter()
+                .any(|&t| value["dtype"] == t || value["dtypes"].get(t).is_some())
+        })
 }
 
 impl Options {
@@ -297,7 +320,7 @@ impl Options {
         if self.json.is_some() {
             return Ok(crate::emit_agent(&crate::machine::envelope(doc), code));
         }
-        if self.answer.is_some() && detail["policy_schema"].as_u64().is_some_and(|v| v > 1) {
+        if self.answer.is_some() && extended(&detail) {
             return Err(crate::machine::unsupported());
         }
         if self.answer.is_some() {

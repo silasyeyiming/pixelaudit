@@ -1,3 +1,4 @@
+mod typed;
 use crate::{
     error::{Code, Result, require},
     format::*,
@@ -45,6 +46,18 @@ impl Status {
 #[serde(deny_unknown_fields)]
 pub struct StageResult {
     pub status: Status,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub observed_dtypes: Option<[Option<Dtype>; 2]>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub quantization: Option<typed::QuantizationResult>,
     pub codes: Vec<Code>,
     pub ref_codes: Vec<Code>,
     pub cand_codes: Vec<Code>,
@@ -98,6 +111,12 @@ impl Details {
 #[serde(deny_unknown_fields)]
 pub struct CaseResult {
     pub id: String,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub jpeg: Option<Jpeg>,
     pub status: Status,
     #[serde(deserialize_with = "Option::deserialize")]
     pub first_diff: Option<Stage>,
@@ -114,6 +133,7 @@ pub struct CaseResult {
 impl CaseResult {
     pub fn summarize(
         id: String,
+        jpeg: Option<Jpeg>,
         stages: Details,
         ref_geometry: Option<Geometry>,
         cand_geometry: Option<Geometry>,
@@ -136,6 +156,7 @@ impl CaseResult {
         sort_codes(&mut errors);
         Self {
             id,
+            jpeg,
             status,
             first_diff,
             last_match_before,
@@ -265,6 +286,15 @@ fn validate_observed_extents(d: &StageResult, left: Wh, right: Wh) -> Result<()>
     }
     Ok(())
 }
+// If both producers violate the declared dtype the raw values still have
+// their own physical limits. Keep the requested range and the ABI failure.
+fn measured_input(d: &StageResult, p: &Policy) -> ModelInput {
+    let mut input = p.input();
+    if let Some([Some(dtype), _]) = d.observed_dtypes {
+        input.dtype = dtype;
+    }
+    input
+}
 pub(crate) fn input_error_bound(d: &StageResult, m: &Metrics, p: &Policy) -> f64 {
     input_tolerance_bound(d, m.max_abs, p)
 }
@@ -272,13 +302,15 @@ pub(crate) fn input_tolerance_bound(d: &StageResult, peak: f64, p: &Policy) -> f
     // Tolerance uses the reference only. Even with RANGE on the candidate
     // the reference stays in the declared range. Conversely |R| <= |C| + max_abs
     // when only R is out of range. Allow rounding of the f64 difference.
-    let bound = p.input().max_magnitude();
+    let rule = measured_input(d, p);
+    let bound = rule.max_magnitude();
+    let physical = rule.dtype.max_magnitude();
     let ref_bound = if !d.ref_codes.contains(&Code::Range) {
         bound
     } else if !d.cand_codes.contains(&Code::Range) {
-        ((bound + peak) * (1. + 4. * f64::EPSILON)).min(f64::from(f32::MAX))
+        ((bound + peak) * (1. + 4. * f64::EPSILON)).min(physical)
     } else {
-        f64::from(f32::MAX)
+        physical
     };
     p.atol + p.rtol * ref_bound
 }
@@ -350,11 +382,12 @@ fn validate_dimensions(
     };
     let layouts = [Layout::Hwc, Layout::Nchw, Layout::Nhwc];
     let Some(m) = &d.metrics else {
-        // An ABI conflict alone may indicate a different dtype. RANGE
-        // forces FP32 even when that side is not ABI-compliant. A missing
-        // comparison must admit a genuine obstacle under one layout pair.
-        let forced_type = |codes: &[Code]| {
-            if codes.contains(&Code::Range) || codes.contains(&Code::Nonfinite) {
+        // New physical types are explicit. In legacy declarations RANGE
+        // or NONFINITE implies F32 even when ABI is violated.
+        let forced_type = |index: usize, codes: &[Code]| {
+            if let Some(types) = d.observed_dtypes {
+                types[index]
+            } else if codes.contains(&Code::Range) || codes.contains(&Code::Nonfinite) {
                 Some(Dtype::F32)
             } else if !codes.contains(&Code::Abi) {
                 Some(input.map_or(Dtype::U8, |v| v.dtype))
@@ -364,8 +397,8 @@ fn validate_dimensions(
         };
         let must_measure = a == b
             && !d.codes.contains(&Code::Nonfinite)
-            && forced_type(&d.ref_codes)
-                .zip(forced_type(&d.cand_codes))
+            && forced_type(0, &d.ref_codes)
+                .zip(forced_type(1, &d.cand_codes))
                 .is_some_and(|(left, right)| left == right);
         return baseline(layouts.iter().any(|&left| {
             possible(left, 0).is_some()
@@ -375,7 +408,9 @@ fn validate_dimensions(
         }));
     };
     let pinned = !d.ref_codes.contains(&Code::Abi) || !d.cand_codes.contains(&Code::Abi);
-    let byte_only = if let Some(rule) = input {
+    let byte_only = if let Some(types) = d.observed_dtypes {
+        types[0].is_some_and(|t| !t.is_float())
+    } else if let Some(rule) = input {
         !d.codes.contains(&Code::Range) && m.max_abs > rule.max_span()
     } else {
         pinned
@@ -492,18 +527,28 @@ fn validate_stage(d: &StageResult, stage: Stage, p: &Policy) -> Result<()> {
             m.max_abs <= 2. * f64::from(f32::MAX)
                 && (m.max_abs == 0. || m.max_abs >= f64::from(f32::from_bits(1))),
         )?;
+        let byte_pair = d
+            .observed_dtypes
+            .is_some_and(|v| v[0].is_some_and(|t| !t.is_float()));
         if stage == Stage::ModelInput {
-            if d.codes.contains(&Code::Range) {
-                if !same_side_fact(Code::Range) {
-                    baseline(m.max_abs <= f64::from(f32::MAX) + p.input().max_magnitude())?;
-                }
-                baseline(m.different_elements == 0 || m.max_abs > p.atol)?;
-            } else if pinned {
-                baseline(m.max_abs <= p.input().max_span())?;
+            let rule = measured_input(d, p);
+            if rule.dtype != Dtype::U8
+                && !d.codes.contains(&Code::Range)
+                && (pinned || d.observed_dtypes.is_some())
+            {
+                baseline(m.max_abs <= rule.max_span())?;
             }
-            validate_input_error(d, m, p, pixels * 3)?;
+            if !byte_pair {
+                if d.codes.contains(&Code::Range) {
+                    if !same_side_fact(Code::Range) {
+                        baseline(m.max_abs <= rule.dtype.max_magnitude() + rule.max_magnitude())?;
+                    }
+                    baseline(m.different_elements == 0 || m.max_abs > p.atol)?;
+                }
+                validate_input_error(d, m, p, pixels * 3)?;
+            }
         }
-        if (stage != Stage::ModelInput && pinned) || (p.atol == 0. && p.rtol == 0.) {
+        if byte_pair || (stage != Stage::ModelInput && pinned) || (p.atol == 0. && p.rtol == 0.) {
             baseline((m.max_abs == 0.) == (m.different_elements == 0))?;
         } else {
             baseline(!pinned || m.max_abs > p.atol || m.different_elements == 0)?;
@@ -573,11 +618,23 @@ impl Report {
         )?;
         let mut cases = vec![];
         for (a, b) in old.cases.iter().zip(&self.cases) {
-            baseline(a.id == b.id && a.ref_geometry == b.ref_geometry)?;
+            baseline(a.id == b.id && a.jpeg == b.jpeg && a.ref_geometry == b.ref_geometry)?;
             for key in STAGES {
                 let before = a.stages.get(key);
                 let after = b.stages.get(key);
                 baseline(before.ref_shape == after.ref_shape)?;
+                // The immutable reference cannot change its per-tensor
+                // parameters. Extended types are always disclosed. A legacy
+                // dtype can be omitted when only the candidate changed type.
+                baseline(
+                    before.quantization.and_then(|q| q.reference)
+                        == after.quantization.and_then(|q| q.reference),
+                )?;
+                let [x, y] = [before, after].map(|d| d.observed_dtypes.and_then(|types| types[0]));
+                baseline(
+                    x == y
+                        || ((x.is_none() || y.is_none()) && x.or(y).is_some_and(|t| !t.extended())),
+                )?;
                 // For identical reference bytes, coverage and policy, ABI,
                 // dimensions, range and finiteness are independent of the
                 // candidate. A new unreadable reference proves none of these
@@ -663,10 +720,30 @@ impl Report {
         for (i, c) in self.cases.iter().enumerate() {
             let original = self.originals.as_ref().map(|a| &a.cases[i]);
             let invalid = original.is_some_and(|o| !o.file_ok());
+            if let Some(jpeg) = c.jpeg {
+                baseline(jpeg.valid())?;
+                c.validate_source_wh(jpeg.encoded_wh)?;
+            }
+            if let Some(o) = original {
+                use crate::originals::Reason;
+                if o.decoded == Some(true) {
+                    baseline(
+                        o.jpeg.is_some() == c.jpeg.is_some()
+                            && o.jpeg_match == o.jpeg.map(|actual| Some(actual) == c.jpeg),
+                    )?;
+                }
+                if o.reason == Some(Reason::InvalidJpeg) {
+                    baseline(c.jpeg.is_some())?;
+                }
+                if o.reason == Some(Reason::InvalidPng) {
+                    baseline(c.jpeg.is_none())?;
+                }
+            }
             baseline(
                 token(&c.id, 64)
                     && c == &CaseResult::summarize(
                         c.id.clone(),
+                        c.jpeg,
                         c.stages.clone(),
                         c.ref_geometry,
                         c.cand_geometry,
@@ -701,6 +778,7 @@ impl Report {
             }
             for key in STAGES {
                 let d = c.stages.get(key);
+                d.validate_types(p, key)?;
                 let active = key.active(self.mode);
                 let skip = !active
                     || (key == Stage::Resized && (d.ref_shape.is_none() || d.cand_shape.is_none()));
@@ -744,15 +822,20 @@ impl Report {
                 if d.status != Status::Incomplete {
                     validate_stage(d, key, p)?;
                 } else if d.metrics.is_some() {
-                    // A missing geometry may accompany real numerical facts.
-                    baseline(
-                        key == Stage::Letterbox
-                            && !skip
-                            && d.codes
-                                .iter()
-                                .filter(|k| k.evidence())
-                                .all(|k| matches!(k, Code::Missing | Code::GeometryInvalid)),
-                    )?;
+                    // Missing geometry or quantization can coexist with
+                    // independently verified numerical facts.
+                    let geometry = key == Stage::Letterbox
+                        && d.codes
+                            .iter()
+                            .filter(|k| k.evidence())
+                            .all(|k| matches!(k, Code::Missing | Code::GeometryInvalid));
+                    let quantization = key == Stage::ModelInput
+                        && (d.quantization_missing(0) || d.quantization_missing(1))
+                        && d.codes
+                            .iter()
+                            .filter(|k| k.evidence())
+                            .all(|k| *k == Code::Missing);
+                    baseline(!skip && (geometry || quantization))?;
                     let mut measured = d.clone();
                     measured.codes.retain(|k| !k.evidence());
                     measured.ref_codes.retain(|k| !k.evidence());

@@ -57,22 +57,26 @@
     pad_ltrb resized_wh valid_xyxy_exclusive codes ref_codes cand_codes coverage numeric rules semantics
     max_abs max_at_xyc mean_abs nonzero_elements nonzero_reason nonzero_source first_over_reason first_over_xyc
     over_tolerance_elements over_tolerance_pixels reason source expected value_range wh wh_source declared
-    channels dtype layout range shape stage code side field observed_current observed_previous`.split(/\s+/));
-  const factTokens = new Set(`<f4 |u1 BGR RGB HWC NCHW NHWC ABI AGREE BASELINE_CHANGED CASE_SET COMPARABLE
+    channels dtype layout range shape stage code side field observed_current observed_previous observed_dtypes`.split(/\s+/));
+  const factTokens = new Set(`<f4 <f2 |u1 |i1 BGR RGB HWC NCHW NHWC ABI AGREE BASELINE_CHANGED CASE_SET COMPARABLE
     COMPLIANT CONFLICT DERIVED DIFF EQUAL EVIDENCE_GAP GEOMETRY GEOMETRY_INVALID GEOMETRY_MISSING HASH INCOMPLETE
     IO LIMIT MISSING NEW NONFINITE NOT_APPLICABLE NOT_CHECKED NOT_COMPARABLE NOT_DECLARED NOT_RECORDED
     NO_LONGER_OBSERVED NO_RECORD OBSERVED OPTIONAL_CHECKED OPTIONAL_MISSING OPTIONAL_SKIPPED ORIGINAL_INVALID
     OUT_OF_SCOPE OVER_TOLERANCE PASS PERSISTENT PHYSICAL_ABI_MISMATCH POLICY PREVIOUS_REPORT RANGE REPORT
     REPORT_ONLY REQUIRED_CHECKED REQUIRED_MISSING SCAN SCHEMA SHAPE SHAPE_MISMATCH SIDE_REPORTED SKIP SKIPPED
     SOURCE_MISMATCH SUITE UNAVAILABLE UNKNOWN UNSAFE_PATH UNVERIFIED VALUE WITHIN_TOLERANCE ZERO_MAXIMUM
-    cand channels decoded derived dtype layout letterbox model_input new observed pair persistent ref
+    cand channels decoded derived dtype layout letterbox model_input new observed pair persistent ref quantization QUANTIZATION_MISSING
     resized resolved synthetic unchanged unverified`.split(/\s+/));
   function safeStageRow(x) {
     if (x === null || typeof x === "boolean") return true;
     if (typeof x === "number") return Number.isFinite(x);
     if (typeof x === "string") return factTokens.has(x);
     if (Array.isArray(x)) return x.every(safeStageRow);
-    return Object.keys(x).every(k => factKeys.has(k) && safeStageRow(x[k]));
+    return Object.keys(x).every(k => {
+      if (k === "jpeg") return sameJpeg(x.jpeg, x.jpeg);
+      if (k === "quantization") return safeQuantization(x.quantization);
+      return factKeys.has(k) && safeStageRow(x[k]);
+    });
   }
   // Match the two redacted projections to the same report and sample numbers.
   // The browser does not re-run comparisons, infer missing history or open files.
@@ -119,6 +123,12 @@
             continue;
           }
           const raw = r.cases[n - 1].stages[key], metrics = raw.metrics;
+          if (key === "model_input") {
+            if (!sameJpeg(item.jpeg, r.cases[n - 1].jpeg) ||
+                !sameScale(stage.rules.expected.quantization, inputRule(r).quantization))
+              throw Error("inconsistent typed evidence");
+            checkTyped(raw, inputRule(r).quantization, stage);
+          }
           const original = v.reviewRows.get(n).stages[key].numeric;
           const equivalent = { DIFF: "OVER_TOLERANCE", SKIP: "UNAVAILABLE" }[original] || original;
           if (differs(stage, raw, ["status", "codes", "ref_codes", "cand_codes"]) ||
@@ -217,8 +227,61 @@
     if (![1, 2].includes(r.policy.schema) ||
         (r.policy.schema === 1 && r.policy.model_input !== undefined) ||
         !Array.isArray(bounds) || bounds.length !== 2 || !bounds.every(Number.isFinite) || !(bounds[0] < bounds[1]) ||
-        !["NCHW", "NHWC"].includes(rule.layout) || rule.channels !== "RGB" || rule.dtype !== "<f4")
+        !["NCHW", "NHWC"].includes(rule.layout) || rule.channels !== "RGB" ||
+        !["<f4", "<f2", "|i1"].includes(rule.dtype) ||
+        (rule.dtype === "|i1" && (!bounds.every(Number.isInteger) || bounds[0] < -128 || bounds[1] > 127)) ||
+        (rule.quantization !== undefined && (rule.dtype !== "|i1" || !validScale(rule.quantization))))
       throw Error("invalid input policy");
+  }
+  function safeQuantization(q) {
+    if (q === null || validScale(q)) return true;
+    if (typeof q === "string") return ["COMPLIANT", "CONFLICT", "UNKNOWN", "NOT_APPLICABLE"].includes(q);
+    return q && Object.keys(q).length === 7 && q.diagnostic_only === true &&
+      ["expected", "ref", "cand"].every(k => q[k] === null || validScale(q[k])) &&
+      [q.ref_status, q.cand_status].every(t => ["MATCH", "MISSING", "MISMATCH", "NOT_REQUESTED", "UNEXPECTED"].includes(t)) &&
+      (q.dequantized_max_abs === null || (Number.isFinite(q.dequantized_max_abs) && q.dequantized_max_abs >= 0));
+  }
+  function validScale(q) {
+    return q && Object.keys(q).length === 2 && Number.isFinite(q.scale) && q.scale > 0 &&
+      Number.isInteger(q.zero_point) && q.zero_point >= -128 && q.zero_point <= 127;
+  }
+  function sameScale(a, b) {
+    if (a == null || b == null) return a == null && b == null;
+    return validScale(a) && validScale(b) && a.scale === b.scale && a.zero_point === b.zero_point;
+  }
+  function sameJpeg(a, b) {
+    if (a === undefined || b === undefined) return a === b;
+    const valid = t => t && Object.keys(t).length === 3 && ["baseline", "progressive"].includes(t.coding) &&
+      Array.isArray(t.encoded_wh) && t.encoded_wh.length === 2 &&
+      t.encoded_wh.every(v => Number.isSafeInteger(v) && v > 0) &&
+      (t.exif_orientation === null || (Number.isInteger(t.exif_orientation) &&
+        t.exif_orientation > 0 && t.exif_orientation <= 8));
+    return valid(a) && valid(b) && a.coding === b.coding && a.exif_orientation === b.exif_orientation &&
+      a.encoded_wh.every((v,i) => b.encoded_wh[i] === v);
+  }
+  function checkTyped(stage, expected, observed) {
+    const types = stage.observed_dtypes, q = stage.quantization, copy = observed.quantization;
+    if (JSON.stringify(observed.observed_dtypes) !== JSON.stringify(types) ||
+        (types && (!Array.isArray(types) || types.length !== 2 ||
+          !types.every(t => t === null || ["<f4", "<f2", "|u1", "|i1"].includes(t)))) ||
+        (stage.metrics && types && types[0] !== types[1]))
+      throw Error("inconsistent physical types");
+    if (q === undefined && copy === undefined && expected === undefined) return;
+    if (!q || !copy || q.diagnostic_only !== true || copy.diagnostic_only !== true ||
+        !sameScale(q.expected, expected) || !["expected", "ref", "cand"].every(k => sameScale(q[k], copy[k])) ||
+        q.dequantized_max_abs !== copy.dequantized_max_abs)
+      throw Error("different quantization records");
+    for (const side of ["ref", "cand"]) {
+      const actual = q[side];
+      const status = expected ? actual ? sameScale(expected, actual) ? "MATCH" : "MISMATCH" : "MISSING"
+                              : actual ? "UNEXPECTED" : "NOT_REQUESTED";
+      if (q[side + "_status"] !== status || copy[side + "_status"] !== status)
+        throw Error("inconsistent quantization status");
+    }
+    const result = stage.metrics && q.ref_status === "MATCH" && q.cand_status === "MATCH"
+      ? stage.metrics.max_abs * expected.scale : null;
+    if ((Number.isFinite(result) ? result : null) !== q.dequantized_max_abs)
+      throw Error("inconsistent dequantization diagnostic");
   }
   function checkInputPreview(v, c) {
     const record = v.preview.items[c.id + "/model_input"]?.pixels;
@@ -327,6 +390,11 @@
         if (item.status !== original.status || item.first_diff !== original.first_diff ||
             item.final_input !== original.final_input) throw Error("different case");
         const png = v.originals?.get(n);
+        if (!sameJpeg(original.jpeg, item.jpeg) || !sameJpeg(png?.jpeg, item.original?.jpeg) ||
+            item.original?.jpeg_match !== png?.jpeg_match ||
+            (png?.jpeg && png.jpeg_match !== sameJpeg(png.jpeg, original.jpeg)))
+          throw Error("inconsistent JPEG observations");
+        checkTyped(original.stages.model_input, inputRule(r).quantization, item.stages.model_input);
         for (const k of ["reason", "decoded", "size_match", "suite_match", "ref_match", "cand_match"]) {
           if (item.original?.[k] !== png?.[k]) throw Error("original association");
         }

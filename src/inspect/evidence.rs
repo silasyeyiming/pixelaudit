@@ -34,7 +34,9 @@ pub(super) fn validate(
         // require the physical declarations even when the caller requests a
         // human view and a forged index drops the entire digest field.
         ensure(
-            report.policy.schema == 1 && absent(root, "evidence.json") && no_history_files(root),
+            !crate::machine::extended(report)
+                && absent(root, "evidence.json")
+                && no_history_files(root),
             BAD,
         )?;
         return Ok(None);
@@ -256,7 +258,9 @@ fn check_inputs(e: &Value, report: &Report, live: bool) -> Read<()> {
         let position = usize::try_from(row["suite"].as_u64().ok_or(BAD)?).map_err(|_| BAD)?;
         let sample = suite.cases.get(position).ok_or(BAD)?;
         ensure(
-            sample.id == case.id && row["source_wh"] == json!(sample.wh),
+            sample.id == case.id
+                && sample.jpeg == case.jpeg
+                && row["source_wh"] == json!(sample.wh),
             BAD,
         )?;
         if let Some(originals) = &report.originals {
@@ -316,6 +320,13 @@ fn check_receipts(src: &Value, r: &Report) -> Read<()> {
                 BAD,
             )?;
         }
+        for check in identity
+            .resident_check
+            .iter()
+            .chain(&identity.resident_replays)
+        {
+            ensure(challenges.insert(check.challenge.clone()), BAD)?;
+        }
         let record = Record {
             identity,
             run_sha256: item["run_sha256"].as_str().ok_or(BAD)?.to_owned(),
@@ -345,7 +356,12 @@ fn validate_facts(
     for (i, c) in r.cases.iter().enumerate() {
         let row = &e["cases"][i];
         let wh: Wh = serde_json::from_value(row["source_wh"].clone()).map_err(|_| BAD)?;
-        ensure(valid_wh(wh) && closed(&row[round], STAGES.len()), BAD)?;
+        ensure(
+            valid_wh(wh)
+                && closed(&row[round], STAGES.len())
+                && c.jpeg.is_none_or(|j| j.encoded_wh == wh),
+            BAD,
+        )?;
         if let Some(originals) = &r.originals {
             let original = &originals.cases[i];
             if let Some(size) = original.wh {
@@ -364,6 +380,17 @@ fn validate_facts(
                 ensure(value["ref"] == row["current"][stage.name()]["ref"], BAD)?;
             }
             let d = c.stages.get(stage);
+            let declarations = [facts.reference.as_ref(), facts.cand.as_ref()];
+            let types = declarations.map(|entry| entry.map(|m| m.dtype));
+            let claims = declarations.map(|entry| entry.and_then(|m| m.quantization));
+            ensure(
+                StageResult::typed_claims(r.policy.abi(stage).0, types) == d.observed_dtypes
+                    && d.quantization
+                        .map(|q| [q.reference, q.cand])
+                        .unwrap_or_default()
+                        == claims,
+                BAD,
+            )?;
             let active = stage.active(r.mode)
                 && !(stage == Stage::Resized && (d.ref_shape.is_none() || d.cand_shape.is_none()));
             let expected_wh = match stage {
@@ -397,13 +424,18 @@ fn validate_facts(
                 let authorized = active && !codes.contains(&Code::SourceMismatch);
                 let expected = r.policy.abi(stage);
                 ensure(
-                    (authorized && (m.dtype, m.layout, m.channels) != expected)
+                    (authorized
+                        && ((m.dtype, m.layout, m.channels) != expected
+                            || m.quantization.is_some()
+                                && m.quantization != r.policy.input().quantization))
                         == codes.contains(&Code::Abi)
+                        && (!authorized
+                            || (d.quantization_missing(j) == codes.contains(&Code::Missing)
+                                || stage == Stage::Letterbox))
                         && (authorized && expected_wh.is_some_and(|size| size != actual))
                             == codes.contains(&Code::Shape)
-                        && (m.dtype == Dtype::F32
-                            || (!codes.contains(&Code::Nonfinite)
-                                && !codes.contains(&Code::Range))),
+                        && (m.dtype.is_float() || !codes.contains(&Code::Nonfinite))
+                        && (m.dtype != Dtype::U8 || !codes.contains(&Code::Range)),
                     BAD,
                 )?;
             }
@@ -479,11 +511,15 @@ fn validate_counts(
     let n = w * h * 3;
     // The report alone cannot infer dtype when *both* sides violate ABI.
     // The declarations in the bound supplement remove that ambiguity.
-    if a.dtype == Dtype::U8 {
+    ensure(a.dtype.admits_peak(m.max_abs), BAD)?;
+    if !a.dtype.is_float() {
         ensure(crate::report::valid_byte_metrics(m, [w, h]), BAD)?;
     } else {
         ensure(m.different_elements == 0 || m.max_abs > r.policy.atol, BAD)?;
-        if stage == Stage::ModelInput && !d.codes.contains(&Code::Range) {
+        if stage == Stage::ModelInput
+            && a.dtype == r.policy.input().dtype
+            && !d.codes.contains(&Code::Range)
+        {
             ensure(m.max_abs <= r.policy.input().max_span(), BAD)?;
         }
     }
@@ -491,7 +527,7 @@ fn validate_counts(
     ensure(m.max_at_xyc.is_none_or(within), BAD)?;
     let nz = f.nonzero_elements.ok_or(BAD)?;
     let excess = m.different_elements;
-    let exact = a.dtype == Dtype::U8 || (r.policy.atol == 0. && r.policy.rtol == 0.);
+    let exact = !a.dtype.is_float() || (r.policy.atol == 0. && r.policy.rtol == 0.);
     let slack = (n as f64 + 8.) * f64::EPSILON;
     ensure(
         m.different_pixels <= w * h
@@ -504,7 +540,7 @@ fn validate_counts(
             && f.first_over_xyc.is_none_or(within),
         BAD,
     )?;
-    if stage == Stage::ModelInput && a.dtype == Dtype::F32 {
+    if stage == Stage::ModelInput && a.dtype.is_float() {
         // An out-of-range reference cannot use a unit bound. Reuse the
         // report validator's bound while still validating every recorded count.
         let small = m
@@ -526,7 +562,7 @@ fn validate_counts(
             first <= n - excess
                 && first / 3 <= w * h - m.different_pixels
                 && excess + c <= m.different_pixels * 3
-                && (a.dtype != Dtype::U8
+                && (a.dtype.is_float()
                     || (m.mean_abs * n as f64).round() < m.max_abs * excess as f64
                     || first == peak)
                 && (!peak_over

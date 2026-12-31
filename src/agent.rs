@@ -121,6 +121,9 @@ pub fn quick(q: &Quick) -> Value {
 /// Offer the next observation, never an automatic attribution or a fix.
 pub fn case_step(c: &CaseResult, mode: Mode) -> &'static str {
     if c.errors.contains(&Code::OriginalInvalid) {
+        if c.jpeg.is_some() {
+            return "按套件 ID 找回未改动的 JPEG，核对编码尺寸、EXIF 方向和两端实际解码记录。";
+        }
         return "原件保管人按套件 ID 找回唯一、未改动且可解码的 PNG，核对尺寸与两端来源后再比较。";
     }
     if c.errors.contains(&Code::SourceMismatch) {
@@ -137,6 +140,13 @@ pub fn case_step(c: &CaseResult, mode: Mode) -> &'static str {
             return "隔离存疑附件，向原采集端核实文件与摘要。不要改写清单。";
         }
         if c.stages.model_input.codes.contains(&Code::Missing) {
+            let input = &c.stages.model_input;
+            if input.ref_shape.is_some()
+                && input.cand_shape.is_some()
+                && (input.quantization_missing(0) || input.quantization_missing(1))
+            {
+                return "补采缺侧实际使用的每张量 scale 和 zero_point。保留原码比较，禁止按另一端推填。";
+            }
             return "找回缺侧实际送模张量，保留其他阶段的有效证据。";
         }
         if c.stages.decoded.codes.contains(&Code::Missing) {
@@ -162,6 +172,14 @@ pub fn case_step(c: &CaseResult, mode: Mode) -> &'static str {
     if let Some(stage) = c.first_diff {
         let codes = &c.stages.get(stage).codes;
         if codes.contains(&Code::Abi) {
+            if stage == Stage::ModelInput
+                && c.stages
+                    .model_input
+                    .quantization
+                    .is_some_and(|q| q.reference != q.expected || q.cand != q.expected)
+            {
+                return "核对两端实际类型及每张量 scale 和 zero_point 与策略的差别，按原码保留数值判定。";
+            }
             return "核实该阶段两端的实际类型、布局和通道声明。";
         }
         if codes.contains(&Code::Nonfinite) || codes.contains(&Code::Range) {
@@ -225,8 +243,13 @@ fn representatives(r: &Report) -> Vec<usize> {
 }
 
 pub fn original(o: &crate::originals::Original) -> Value {
-    json!({"verified":o.verified(),"decoded":o.decoded,"wh":o.wh,"size_match":o.size_match,
-       "suite_match":o.suite_match,"ref_match":o.ref_match,"cand_match":o.cand_match,"reason":o.reason})
+    let mut original = json!({"verified":o.verified(),"decoded":o.decoded,"wh":o.wh,"size_match":o.size_match,
+       "suite_match":o.suite_match,"ref_match":o.ref_match,"cand_match":o.cand_match,"reason":o.reason});
+    if let Some(jpeg) = o.jpeg {
+        original["jpeg"] = json!(jpeg);
+        original["jpeg_match"] = json!(o.jpeg_match);
+    }
+    original
 }
 pub fn originals(r: &Report) -> Value {
     let (verified, failed, extra) = r
@@ -250,6 +273,9 @@ fn item(r: &Report, i: usize, changes: Option<&Changes>, index: &Index<'_>) -> V
         "focus": index.focus(&c.id), "next_step": case_step(c, r.mode),
         "checks":index.audit.checks(i,c),
     });
+    if let Some(jpeg) = c.jpeg {
+        entry["jpeg"] = json!(jpeg);
+    }
     if let Some(a) = &r.originals {
         entry["original"] = original(&a.cases[i]);
     }
@@ -361,6 +387,9 @@ pub fn project(
         "error_counts":index.audit.errors(&r.cases),
         "attachments":index.audit.summary(),"attachments_sha256":index.audit.digest,
     });
+    if let Some(input) = r.policy.model_input {
+        result["model_input"] = json!(input);
+    }
     if r.originals.is_some() {
         result["originals"] = originals(r);
     }

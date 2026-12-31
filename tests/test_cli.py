@@ -67,7 +67,7 @@ def test_random_numeric_oracle(tmp_path, layout, kind):
 @pytest.mark.parametrize(
     "reason",
     [
-        "fp16",
+        "fp16_big",
         "bool",
         "gray",
         "alpha",
@@ -79,7 +79,7 @@ def test_random_numeric_oracle(tmp_path, layout, kind):
         "trailing",
         "overflow",
         "empty",
-        "signed",
+        "signed16",
         "shapezero",
         "padded",
     ],
@@ -87,7 +87,7 @@ def test_random_numeric_oracle(tmp_path, layout, kind):
 def test_diff_rejects_unknowns(tmp_path, reason):
     x = np.ones((4, 6, 3), dtype=np.uint8)
     values = {
-        "fp16": x.astype("<f2"),
+        "fp16_big": x.astype(">f2"),
         "bool": x.astype(bool),
         "gray": x[:, :, 0],
         "alpha": np.zeros((4, 6, 4), np.uint8),
@@ -96,7 +96,7 @@ def test_diff_rejects_unknowns(tmp_path, reason):
         "big": x.astype(">f4"),
         "ambiguous": np.zeros((1, 3, 4, 3), np.uint8),
         "empty": x[:0],
-        "signed": x.astype("i1"),
+        "signed16": x.astype("<i2"),
     }
     p = save(tmp_path / "raw.npy", values.get(reason, x))
     if reason == "trailing":

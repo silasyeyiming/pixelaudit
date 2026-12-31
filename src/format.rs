@@ -63,6 +63,48 @@ pub struct Sample {
     pub id: String,
     pub source_sha256: String,
     pub wh: Wh,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub jpeg: Option<Jpeg>,
+}
+impl Sample {
+    pub fn original_name(&self) -> String {
+        format!(
+            "{}.{}",
+            self.id,
+            if self.jpeg.is_some() { "jpg" } else { "png" }
+        )
+    }
+    pub fn input_name(&self) -> &'static str {
+        if self.jpeg.is_some() {
+            "source.jpg"
+        } else {
+            "source.png"
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Jpeg {
+    pub coding: JpegCoding,
+    pub encoded_wh: Wh,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub exif_orientation: Option<u8>,
+}
+impl Jpeg {
+    pub fn valid(self) -> bool {
+        valid_wh(self.encoded_wh) && self.exif_orientation.is_none_or(|v| (1..=8).contains(&v))
+    }
+}
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum JpegCoding {
+    Baseline,
+    Progressive,
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq, Clone)]
@@ -90,6 +132,12 @@ pub struct ModelInput {
     pub layout: Layout,
     pub channels: Channels,
     pub value_range: [f64; 2],
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub quantization: Option<Quantization>,
 }
 impl ModelInput {
     pub const LEGACY: Self = Self {
@@ -97,11 +145,23 @@ impl ModelInput {
         layout: Layout::Nchw,
         channels: Channels::Rgb,
         value_range: [0., 1.],
+        quantization: None,
     };
 
     fn valid(self) -> bool {
         let [lo, hi] = self.value_range;
-        self.dtype == Dtype::F32
+        let valid_type = match self.dtype {
+            Dtype::F32 | Dtype::F16 => self.quantization.is_none(),
+            Dtype::I8 => {
+                lo >= -128.
+                    && hi <= 127.
+                    && lo.fract() == 0.
+                    && hi.fract() == 0.
+                    && self.quantization.is_none_or(Quantization::valid)
+            }
+            Dtype::U8 => false,
+        };
+        valid_type
             && matches!(self.layout, Layout::Nchw | Layout::Nhwc)
             && self.channels == Channels::Rgb
             && lo.is_finite()
@@ -113,12 +173,12 @@ impl ModelInput {
     // endpoints remain f64 and are checked before any admission decision.
     pub fn max_magnitude(self) -> f64 {
         let [lo, hi] = self.value_range;
-        lo.abs().max(hi.abs()).min(f64::from(f32::MAX))
+        lo.abs().max(hi.abs()).min(self.dtype.max_magnitude())
     }
 
     pub fn max_span(self) -> f64 {
         let [lo, hi] = self.value_range;
-        (hi - lo).min(2. * f64::from(f32::MAX))
+        (hi - lo).min(2. * self.dtype.max_magnitude())
     }
 }
 
@@ -143,7 +203,7 @@ pub struct Producer {
     pub libraries: Vec<String>,
     pub settings: Vec<String>,
 }
-fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+pub(crate) fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<T>, D::Error> {
     T::deserialize(d).map(Some)
@@ -234,11 +294,41 @@ pub enum Dtype {
     U8,
     #[serde(rename = "<f4")]
     F32,
+    #[serde(rename = "<f2")]
+    F16,
+    #[serde(rename = "|i1")]
+    I8,
 }
 impl Dtype {
+    pub fn is_float(self) -> bool {
+        matches!(self, Self::F32 | Self::F16)
+    }
+    pub fn extended(self) -> bool {
+        matches!(self, Self::F16 | Self::I8)
+    }
+    pub fn admits_peak(self, x: f64) -> bool {
+        match self {
+            Self::U8 | Self::I8 => x <= 255. && x.fract() == 0.,
+            // A difference of finite binary16 values is an integer multiple
+            // of its smallest positive subnormal. The difference fits f64.
+            Self::F16 => x <= 131_008. && (x * 16_777_216.).fract() == 0.,
+            Self::F32 => x <= 2. * f64::from(f32::MAX),
+        }
+    }
+
+    pub fn max_magnitude(self) -> f64 {
+        match self {
+            Self::U8 => 255.,
+            Self::I8 => 128.,
+            Self::F16 => 65504.,
+            Self::F32 => f64::from(f32::MAX),
+        }
+    }
+
     pub fn size(self) -> usize {
         match self {
-            Self::U8 => 1,
+            Self::U8 | Self::I8 => 1,
+            Self::F16 => 2,
             Self::F32 => 4,
         }
     }
@@ -265,7 +355,26 @@ pub struct Meta {
     pub dtype: Dtype,
     pub layout: Layout,
     pub channels: Channels,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub quantization: Option<Quantization>,
 }
+
+#[derive(Debug, Deserialize, Serialize, PartialEq, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Quantization {
+    pub scale: f64,
+    pub zero_point: i8,
+}
+impl Quantization {
+    pub fn valid(self) -> bool {
+        self.scale.is_finite() && self.scale > 0.
+    }
+}
+
 impl Layout {
     pub fn wh(self, shape: &[usize]) -> Option<Wh> {
         match (self, shape) {
@@ -280,6 +389,25 @@ impl Meta {
     pub fn wh(&self) -> Option<Wh> {
         self.layout.wh(&self.shape)
     }
+    pub fn valid_quantization(&self, stage: Stage) -> bool {
+        self.quantization
+            .is_none_or(|q| stage == Stage::ModelInput && self.dtype == Dtype::I8 && q.valid())
+    }
+
+    pub fn quantization_issue(&self, stage: Stage, policy: &Policy) -> Option<Code> {
+        if stage != Stage::ModelInput {
+            return None;
+        }
+        let expected = policy.input().quantization;
+        if expected == self.quantization {
+            None
+        } else if self.quantization.is_none() {
+            Some(Code::Missing)
+        } else {
+            Some(Code::Abi)
+        }
+    }
+
     pub fn abi(&self, stage: Stage, policy: &Policy) -> bool {
         (self.dtype, self.layout, self.channels) == policy.abi(stage)
     }
@@ -306,14 +434,25 @@ impl Suite {
     pub fn validate(&self) -> Result<()> {
         check_count(self.cases.len())?;
         require(
-            self.schema == 1 && token(&self.suite_id, 64),
+            self.schema
+                == (if self.cases.iter().any(|s| s.jpeg.is_some()) {
+                    2
+                } else {
+                    1
+                })
+                && token(&self.suite_id, 64),
             Code::Schema,
             "suite.schema / suite_id",
         )?;
         let mut ids = BTreeSet::new();
         for sample in &self.cases {
             require(
-                token(&sample.id, 64) && valid_hash(&sample.source_sha256) && valid_wh(sample.wh),
+                token(&sample.id, 64)
+                    && valid_hash(&sample.source_sha256)
+                    && valid_wh(sample.wh)
+                    && sample
+                        .jpeg
+                        .is_none_or(|v| v.valid() && v.encoded_wh == sample.wh),
                 Code::Schema,
                 "suite.cases 记录无效",
             )?;
@@ -345,16 +484,16 @@ impl Capacity {
     // init can reject an impossible target before opening any PNGs. The final
     // check below also applies to external policies and their validated suite.
     pub fn input_file(target: Wh) -> Result<u64> {
-        Self::input_with_header(target, NPY_HEADER)
+        Self::input_with_header(target, NPY_HEADER, Dtype::F32)
     }
 
-    fn input_with_header(target: Wh, header: u64) -> Result<u64> {
+    fn input_with_header(target: Wh, header: u64, dtype: Dtype) -> Result<u64> {
         require(valid_wh(target), Code::Limit, "目标宽高应为 1 到 8192")?;
-        let bytes = file_size(target, 12, header);
+        let bytes = file_size(target, (3 * dtype.size()) as u64, header);
         require(
             bytes <= MAX_ARRAY as u64,
             Code::Limit,
-            &format!("目标 FP32 输入每张需 {bytes} 字节，超过单文件 256 MiB，请减小目标宽高"),
+            &format!("目标输入每张需 {bytes} 字节，超过单文件 256 MiB，请减小目标宽高"),
         )?;
         Ok(bytes)
     }
@@ -373,12 +512,18 @@ impl Capacity {
     }
 
     pub fn check(suite: &Suite, target_wh: Wh, mode: Mode) -> Result<Self> {
-        Self::with_header(suite, target_wh, mode, NPY_HEADER)
+        Self::with_header(suite, target_wh, mode, NPY_HEADER, Dtype::F32)
     }
 
-    fn with_header(suite: &Suite, target_wh: Wh, mode: Mode, header: u64) -> Result<Self> {
+    fn with_header(
+        suite: &Suite,
+        target_wh: Wh,
+        mode: Mode,
+        header: u64,
+        dtype: Dtype,
+    ) -> Result<Self> {
         let cases = suite.cases.len();
-        let input_file_bytes = Self::input_with_header(target_wh, header)?;
+        let input_file_bytes = Self::input_with_header(target_wh, header, dtype)?;
         let input_per_side = Self::input_total(input_file_bytes, cases)?;
         let canvas = file_size(target_wh, 3, header) * cases as u64;
         let decoded = suite
@@ -433,7 +578,9 @@ impl Policy {
     pub fn valid_rules(&self) -> bool {
         let supported = match (self.schema, self.model_input) {
             (1, None) => true,
-            (2, Some(input)) => input.valid(),
+            (2, Some(input)) => {
+                input.valid() && (input.dtype != Dtype::I8 || self.atol == 0. && self.rtol == 0.)
+            }
             _ => false,
         };
         supported
@@ -450,7 +597,13 @@ impl Policy {
             Code::Schema,
             "policy 的标识、目标尺寸、容差或 model_input 规则无效。schema 2 需要明确的模型输入声明与递增的有限值域",
         )?;
-        Capacity::check(suite, self.target_wh, self.mode)?;
+        Capacity::with_header(
+            suite,
+            self.target_wh,
+            self.mode,
+            NPY_HEADER,
+            self.input().dtype,
+        )?;
         Ok(())
     }
 
@@ -461,7 +614,14 @@ impl Policy {
         match self.validate(suite) {
             Err(e)
                 if e.code == Code::Limit
-                    && Capacity::with_header(suite, self.target_wh, self.mode, 16).is_ok() =>
+                    && Capacity::with_header(
+                        suite,
+                        self.target_wh,
+                        self.mode,
+                        16,
+                        self.input().dtype,
+                    )
+                    .is_ok() =>
             {
                 Ok(true)
             }
@@ -574,6 +734,7 @@ mod tests {
                 id: "a".into(),
                 source_sha256: "b".repeat(64),
                 wh: [15, 1],
+                jpeg: None,
             }],
         };
         let mut p = Policy {
@@ -586,7 +747,7 @@ mod tests {
             rtol: 0.,
         };
         // No 256 MiB allocation needed to exercise the two protocol-1 sizes.
-        let compact = Capacity::with_header(&suite, p.target_wh, p.mode, 112).unwrap();
+        let compact = Capacity::with_header(&suite, p.target_wh, p.mode, 112, Dtype::F32).unwrap();
         assert_eq!(compact.input_file_bytes, MAX_ARRAY as u64 - 12);
         assert_eq!(p.validate(&suite).unwrap_err().code, Code::Limit);
         assert!(p.needs_capacity_proof(&suite).unwrap());

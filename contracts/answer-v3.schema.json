@@ -3300,7 +3300,7 @@
           ]
         },
         "engine_version": {
-          "const": "0.2.0"
+          "const": "0.3.0"
         },
         "codes": {
           "$ref": "#/$defs/codes"
@@ -3486,7 +3486,7 @@
           "const": "OK"
         },
         "engine_version": {
-          "const": "0.2.0"
+          "const": "0.3.0"
         },
         "profile": {
           "enum": [
@@ -4478,7 +4478,7 @@
           ]
         },
         "engine_version": {
-          "const": "0.2.0"
+          "const": "0.3.0"
         },
         "summary": {
           "$ref": "#/$defs/summary"
@@ -4666,7 +4666,7 @@
               "maxLength": 768
             },
             "engine_version": {
-              "const": "0.2.0"
+              "const": "0.3.0"
             }
           },
           "required": [

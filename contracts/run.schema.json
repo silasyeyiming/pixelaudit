@@ -122,7 +122,9 @@
                   "dtype": {
                     "enum": [
                       "|u1",
-                      "<f4"
+                      "<f4",
+                      "<f2",
+                      "|i1"
                     ]
                   },
                   "layout": {
@@ -173,7 +175,9 @@
                   "dtype": {
                     "enum": [
                       "|u1",
-                      "<f4"
+                      "<f4",
+                      "<f2",
+                      "|i1"
                     ]
                   },
                   "layout": {
@@ -224,7 +228,9 @@
                   "dtype": {
                     "enum": [
                       "|u1",
-                      "<f4"
+                      "<f4",
+                      "<f2",
+                      "|i1"
                     ]
                   },
                   "layout": {
@@ -275,7 +281,9 @@
                   "dtype": {
                     "enum": [
                       "|u1",
-                      "<f4"
+                      "<f4",
+                      "<f2",
+                      "|i1"
                     ]
                   },
                   "layout": {
@@ -290,6 +298,25 @@
                       "RGB",
                       "BGR"
                     ]
+                  },
+                  "quantization": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "scale": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      },
+                      "zero_point": {
+                        "type": "integer",
+                        "minimum": -128,
+                        "maximum": 127
+                      }
+                    },
+                    "required": [
+                      "scale",
+                      "zero_point"
+                    ]
                   }
                 },
                 "required": [
@@ -300,7 +327,24 @@
                   "layout",
                   "channels"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "if": {
+                  "properties": {
+                    "dtype": {
+                      "const": "|i1"
+                    }
+                  },
+                  "required": [
+                    "dtype"
+                  ]
+                },
+                "else": {
+                  "not": {
+                    "required": [
+                      "quantization"
+                    ]
+                  }
+                }
               }
             },
             "required": [],

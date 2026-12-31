@@ -61,7 +61,7 @@ fn collect(d: &StageResult, stage: &Value, fields: bool) -> BTreeSet<Key> {
             };
             if code == Code::Abi && fields {
                 let mut any = false;
-                for f in ["dtype", "layout", "channels"] {
+                for f in ["dtype", "layout", "channels", "quantization"] {
                     if stage["rules"][name][f] == "CONFLICT" {
                         add(Some(f));
                         any = true;
@@ -85,14 +85,19 @@ fn testable(key: Key, d: &StageResult, stage: &Value, is_input: bool) -> bool {
         Code::Value => d.metrics.is_some(),
         Code::Geometry => !d.codes.contains(&Code::GeometryInvalid),
         Code::Range | Code::Nonfinite => {
-            // Only FP32 received these checks. When a complete report
-            // omitted the dtype, absence of an ABI violation proves the
-            // required dtype, but an undifferentiated ABI issue does not.
             let (codes, shape) = side(d, key.side == "ref");
             let declared = &stage["rules"][key.side]["declared"]["dtype"];
-            let fp32 = declared == "<f4"
-                || (declared.is_null() && is_input && !codes.contains(&Code::Abi));
-            fp32 && shape.is_some()
+            // Report-only history may omit the physical dtype. Only rely
+            // on the contract if that side had no unclassified ABI error.
+            let dtype = if declared.is_null() && is_input && !codes.contains(&Code::Abi) {
+                &stage["rules"]["expected"]["dtype"]
+            } else {
+                declared
+            };
+            let tested =
+                dtype == "<f4" || dtype == "<f2" || (key.code == Code::Range && dtype == "|i1");
+            tested
+                && shape.is_some()
                 && (key.code != Code::Range || !codes.contains(&Code::Nonfinite))
         }
         _ => true,

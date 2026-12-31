@@ -43,7 +43,7 @@ impl Pixels {
         let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
         let mut palette = Vec::new();
         let mut encoding = None;
-        let filtered = if a.raw().len() < 4096 {
+        let filtered = if a.raw().len() < 4096 || a.dtype.extended() {
             None
         } else if a.dtype == Dtype::U8 {
             encoding = Some("delta8");

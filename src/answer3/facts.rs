@@ -123,6 +123,9 @@ fn side_rules(
         && !codes.iter().any(|k| {
             k.evidence()
                 && !matches!(k, Code::GeometryInvalid)
+                && !(*k == Code::Missing
+                    && !attachment_gap
+                    && d.quantization_missing(usize::from(!left)))
                 && !(stage == Stage::Letterbox && *k == Code::Missing && !attachment_gap)
         });
     let available = trusted && !inactive;
@@ -148,7 +151,7 @@ fn side_rules(
     } else {
         status_if_absent
     };
-    let range = if stage != Stage::ModelInput || (auth && meta["dtype"] != "<f4") {
+    let range = if stage != Stage::ModelInput || (auth && meta["dtype"] == "|u1") {
         NotApplicable
     } else if !available {
         status_if_absent
@@ -168,7 +171,17 @@ fn side_rules(
     } else {
         Compliant
     };
+    let quantization = if stage != Stage::ModelInput || d.quantization.is_none() {
+        NotApplicable
+    } else if !auth {
+        status_if_absent
+    } else if d.quantization_missing(usize::from(!left)) {
+        Unknown
+    } else {
+        verify(meta["quantization"] == json!(policy.input().quantization))
+    };
     let fields = [
+        quantization,
         dtype,
         layout,
         channels,
@@ -194,14 +207,20 @@ fn side_rules(
         Some("EVIDENCE_GAP")
     } else if meta.is_null() {
         Some("REPORT_ONLY")
+    } else if quantization == Unknown {
+        Some("QUANTIZATION_MISSING")
     } else if geometry_state == Unknown {
         Some("GEOMETRY_MISSING")
     } else {
         None
     };
-    json!({"status":status,"reason":reason,"declared":meta,
+    let mut facts = json!({"status":status,"reason":reason,"declared":meta,
         "dtype":dtype,"layout":layout,"channels":channels,"shape":shape_contract,
-        "range":range,"geometry":geometry_state})
+        "range":range,"geometry":geometry_state});
+    if d.quantization.is_some() {
+        facts["quantization"] = json!(quantization);
+    }
+    facts
 }
 
 fn semantics(d: &StageResult, has_declarations: bool) -> &'static str {
@@ -281,6 +300,13 @@ pub(super) fn round(r: &Report, i: usize, rec: &Value, old: bool, ledger: &Value
                 "cand":side_rules(stage,&r.policy,c,&declarations["cand"],false,ledger["cand"]["gaps"][key].is_object())
             }
         });
+        if let Some(types) = d.observed_dtypes {
+            stages[key]["observed_dtypes"] = json!(types);
+        }
+        if let Some(info) = d.quantization {
+            stages[key]["quantization"] = json!(info);
+            stages[key]["rules"]["expected"]["quantization"] = json!(info.expected);
+        }
     }
     let lb = &c.stages.letterbox;
     let valid = |name: &str| stages["letterbox"]["rules"][name]["geometry"] == "COMPLIANT";
@@ -295,7 +321,11 @@ pub(super) fn round(r: &Report, i: usize, rec: &Value, old: bool, ledger: &Value
     };
     let geometry = json!({"relation":geometry_relation,"ref":geometry(c.ref_geometry,valid("ref")),
             "cand":geometry(c.cand_geometry,valid("cand"))});
-    json!({"status":c.status,"first_diff":c.first_diff,"first_numeric":first_numeric,
+    let mut data = json!({"status":c.status,"first_diff":c.first_diff,"first_numeric":first_numeric,
         "first_contract":first_contract,"final_input":c.final_input,"stages":stages,
-        "geometry":geometry})
+        "geometry":geometry});
+    if let Some(jpeg) = c.jpeg {
+        data["jpeg"] = json!(jpeg);
+    }
+    data
 }
