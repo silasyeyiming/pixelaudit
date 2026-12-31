@@ -16,7 +16,7 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-ENGINE = "0.1.0"
+ENGINE = "0.1.1"
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
 MAX_JSON = 8 << 20
 TERMINAL = ("PASS", "DIFF", "INCOMPLETE")

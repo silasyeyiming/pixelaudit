@@ -1,14 +1,14 @@
 # PixelAudit 使用指南
 
-本指南对应 `0.1.0`。从项目根目录或可信离线组合包运行。所有输出都用新名字。[运行清单](../contracts/run.schema.json)记录阶段声明。核原件时使用[扩展报告格式 2](../contracts/report-v2.schema.json)。快速检查和探针使用独立输出，不能当作正式基线。
+从项目根目录或可信预编译包运行。完整合同、示例、测试脚本和采集器位于源码包。所有输出都用新名字。[运行清单](../contracts/run.schema.json)记录阶段声明。核原件时使用[扩展报告格式 2](../contracts/report-v2.schema.json)。快速检查和探针使用独立输出，不能当作正式基线。
 
 材料明确时直接选择命令。材料不明才用 `./pixelaudit preflight` 查看支持状态。需要把原位数值、规则冲突和缺证分开，或逐项核对两轮问题时，使用[分阶段核验和迁移说明](ANSWER3.md)。另见[C++ 缓冲区](V6-CPP.md)、[通道试算](CHANNEL.md)、[整行异常复现](V6-CASE.md)及[绑定构建的 CI 流程](CI.md)。
 
 ## 解包后的第一步
 
-先在 macOS arm64 上核实压缩包来源和独立摘要，进入可信的解包目录。用 `./pixelaudit diff ref.npy cand.npy --explain -o input.html` 试一对随包小型合成数组，参考在前。预期返回 1。打开 `input.html` 检查一处像素的三个通道。遇到重名，换成 `-o input-new.html`。对照一致结果时，两端都填 `ref.npy` 并用 `-o same.html`。练习与[整行异常图解](images/steps-zh.png)使用不同输入。
+先在 Linux x86_64 GNU 上核实压缩包来源和独立摘要，进入可信的解包目录。用 `./pixelaudit diff ref.npy cand.npy --explain -o input.html` 试一对随包小型合成数组，参考在前。预期返回 1。打开 `input.html` 检查一处像素的三个通道。遇到重名，换成 `-o input-new.html`。对照一致结果时，两端都填 `ref.npy` 并用 `-o same.html`。练习与[整行异常图解](images/steps-zh.png)使用不同输入。
 
-完整命令、产物和恢复可离线运行 `./pixelaudit guide start` 查看。英文加 `--english`。从源码编译时给两个数组路径都加 `examples/start/` 前缀。[小练习的合成方式](../examples/start/README.md)
+完整命令、产物和恢复可离线运行 `./pixelaudit guide start` 查看。英文可加 `--lang en`，`guide start` 仍支持 `--english`。从源码编译时给两个数组路径都加 `examples/start/` 前缀。[小练习的合成方式](../examples/start/README.md)
 
 ## 从材料开始
 

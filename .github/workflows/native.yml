@@ -1,0 +1,112 @@
+name: Native Linux distribution
+
+on:
+  push:
+    branches:
+      - 'release/v9/**'
+  workflow_dispatch:
+    inputs:
+      x86_64:
+        description: Independently frozen SHA-256 of the public x86_64 archive
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+    name: Build ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the same native toolchain and license notices
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal --component rust-docs --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.0" >> "$GITHUB_ENV"
+      - name: Build and package only on the native host
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$ARCH"
+          target="$ARCH-unknown-linux-gnu"
+          test "$(rustc -vV | sed -n 's/^host: //p')" = "$target"
+          rustc --version
+          test -f "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html"
+          bash scripts/public_build.sh "$RUNNER_TEMP/compiled" "$target"
+          python3 -B -m scripts.public_package "$RUNNER_TEMP/compiled" "$RUNNER_TEMP/output" "$target"
+          set -- "$RUNNER_TEMP/output/"*.tar.gz
+          test "$#" = 1 && test -s "$1"
+          sha256sum "$1"
+      - name: Retain the single native archive
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: distribution-${{ matrix.arch }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/output/pixelaudit-*-linux-${{ matrix.arch }}-gnu.tar.gz
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+  verify:
+    needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.build.result == 'skipped')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+    name: Verify ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the same native toolchain and license notices
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.100.0 --profile minimal --component rust-docs --no-self-update
+          echo "RUSTUP_TOOLCHAIN=1.100.0" >> "$GITHUB_ENV"
+      - name: Retrieve the build job's unchanged archive
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: distribution-${{ matrix.arch }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/received
+      - name: Download anonymously from the matching public Release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ARCH: ${{ matrix.arch }}
+          EXPECTED: ${{ inputs[matrix.arch] }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          test "$GITHUB_REF" = "refs/tags/v$version"
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          name="pixelaudit-$version-linux-$ARCH-gnu.tar.gz"
+          mkdir "$RUNNER_TEMP/received"
+          cd "$RUNNER_TEMP/received"
+          curl -q -fsSL --proto '=https' --retry 5 --retry-all-errors --max-time 120 -o "$name" "https://github.com/$GITHUB_REPOSITORY/releases/download/v$version/$name"
+          printf '%s  %s\n' "$EXPECTED" "$name" | sha256sum -c
+      - name: Check ELF and run offline without Rust
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          set -- "$RUNNER_TEMP/received/"*.tar.gz
+          test "$#" = 1
+          test -f "$1"
+          chmod 644 "$1"
+          bash scripts/native_test.sh "$1" "$ARCH"

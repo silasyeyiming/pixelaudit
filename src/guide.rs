@@ -128,6 +128,14 @@ pub fn saved_quick(q: &quick::Quick, out: &Path) {
     } else {
         path.into_owned()
     };
+    if crate::first_use::english() {
+        eprintln!(
+            "Comparison complete ({} / {}). Open {shown}.",
+            q.status.name(),
+            q.exit_code
+        );
+        return;
+    }
     let result = if q.status == Status::Pass {
         "在当前容差内一致"
     } else {
@@ -151,6 +159,9 @@ pub fn failure_hint(error: &crate::error::Error, is_diff: bool) {
     };
     eprintln!("ERROR / 2 · {role}操作未完成，未取得有效判定。No valid verdict.");
     match error.failure {
+        _ if error.cause == Some(Cause::UnsupportedVersion) => eprintln!(
+            "Read this archive with its trusted original CLI or recompute both runs from the original records."
+        ),
         Failure::OutputExists if is_diff => eprintln!(
             "保留原文件，换一个未占用的输出名。The file already exists. Use a new name.\n./pixelaudit diff ref.npy cand.npy --explain -o input-new.html"
         ),
@@ -1465,7 +1476,7 @@ fn cancelled() -> Result<u8> {
 
 pub fn run(options: Options) -> Result<u8> {
     let selection = match options.action {
-        Some(Action::Start { english }) => return start(english),
+        Some(Action::Start { english }) => return start(english || crate::first_use::english()),
         Some(Action::Pair(form)) => return pair(Some(&form), false),
         Some(Action::Connect { form }) => return connect(form),
         Some(Action::Recheck { report }) => Some(batch(Some(!report))?),

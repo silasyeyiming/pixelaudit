@@ -8,14 +8,16 @@ import json
 import re
 import subprocess
 import tarfile
+import tempfile
 import tomllib
 from pathlib import Path
 
-from . import public_inputs
+from . import public_inputs, verify_linux
 
 NATIVE = "aarch64-apple-darwin"
 EMULATED = "x86_64-unknown-linux-musl"
-TARGETS = (NATIVE, EMULATED)
+GNU = {"x86_64-unknown-linux-gnu": ("x86_64", 62)}
+TARGETS = (NATIVE, EMULATED, *GNU)
 NOTICE_PREFIXES = ("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "CREDITS", "UNLICENSE")
 # Public synthetic examples are intentionally tiny, reproducible and fixed.
 PRACTICE = {
@@ -50,7 +52,8 @@ def plain(path):
 def name_of(version, target):
     check(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.]+)?", version), "version")
     check(target in TARGETS, "platform")
-    return f"pixelaudit-{version}-{target}"
+    platform = "linux-" + GNU[target][0] + "-gnu" if target in GNU else target
+    return f"pixelaudit-{version}-{platform}"
 
 
 def compressed(name, files):
@@ -76,7 +79,7 @@ def compressed(name, files):
     return buf.getvalue()
 
 
-def notices(source: Path, target):
+def notices(source: Path, target, *, offline=True):
     def run(*args):
         return subprocess.check_output(args, cwd=source, text=True).strip()
 
@@ -87,7 +90,7 @@ def notices(source: Path, target):
             "--format-version",
             "1",
             "--locked",
-            "--offline",
+            *(["--offline"] if offline else []),
             "--filter-platform",
             target,
         )
@@ -159,17 +162,17 @@ def check_cli(target, binary, version):
             binary[12:16] == b"\x02\0\0\0"
         )
     else:
-        # ELF64 little-endian executable or static PIE, x86_64.
+        # ELF64 little-endian executable or PIE, with the requested machine.
         valid = (
-            target == EMULATED
+            target in (EMULATED, *GNU)
             and binary.startswith(b"\x7fELF\x02\x01")
             and binary[16:18] in (b"\x02\0", b"\x03\0")
-            and binary[18:20] == b">\0"
+            and int.from_bytes(binary[18:20], "little") == GNU.get(target, ("", 62))[1]
         )
     check(valid, "binary platform mismatch")
 
 
-def minimal(source, target, binary, receipt):
+def minimal(source, target, binary, receipt, *, offline=True):
     version = tomllib.loads(plain(source / "Cargo.toml").decode())["package"]["version"]
     check(receipt.get("format") == "pixelaudit.local-build/1", "unexpected receipt format")
     check(receipt.get("version") == version, "source version mismatch")
@@ -185,6 +188,8 @@ def minimal(source, target, binary, receipt):
         if target == NATIVE
         else "Experimental Linux x86_64 musl cross-build. No native verification. Do not distribute."
     )
+    if target in GNU:
+        platform = f"Ubuntu 24.04 · Linux {GNU[target][0]} GNU. The highest referenced glibc symbol is {receipt['elf']['glibc_symbols_through']}. See build.json for shared library dependencies. No Rust installation required. 无需安装 Rust，架构与发行版须匹配。"
     samples = {}
     for name, pin in PRACTICE.items():
         data = plain(source / "examples/start" / name)
@@ -222,12 +227,15 @@ pixel previews only with permission using `--preview local`.
 - `./pixelaudit demo --preview local -o demo` creates `demo/index.html` from synthetic data.
   Exit 0 means creation succeeded. The first comparison shows a difference (1).
   命令返回 0 表示生成成功，打开网页可见首例差异（1）。请选用新目录。
+- `./pixelaudit compare --batch demo/records -o audit` checks the sample batch.
+  Open `audit/index.html` to find 640 pixels on y=499. Exit 1 is expected.
+  生成演示后可直接核对同一批次，查看第 499 行（从 0 开始）。预期返回 1。
 - `2` can mean missing evidence or an error. Check the status before acting.
   2 可能是缺证或错误，要看具体状态，不得据此放行。
 
 The small CLI package contains the program, startup files, notices and practice
-pair. For capture examples use the offline bundle or source after permission.
-采集需要另行授权，示例和适配器见离线组合包或源码。无需上传材料。
+pair. For capture examples use the matching source after permission.
+采集需要另行授权，示例和适配器见对应版本源码。无需上传材料。
 """
     return {
         "pixelaudit": (binary, 0o755),
@@ -236,7 +244,7 @@ pair. For capture examples use the offline bundle or source after permission.
         "LICENSE": (plain(source / "LICENSE"), 0o644),
         "THIRD_PARTY.md": (plain(source / "THIRD_PARTY.md"), 0o644),
         "build.json": (encode(receipt), 0o644),
-        **notices(source, target),
+        **notices(source, target, offline=offline),
     }
 
 
@@ -246,12 +254,59 @@ def with_checksums(files):
     return dict(files, SHA256SUMS=(text.encode(), 0o644))
 
 
+def verify(path: Path, target: str):
+    """Reconstruct every file on the independent host before any CLI execution.
+
+    The CLI bytes are supplied by the artifact. This gate checks their platform,
+    identity and packaging, without claiming to reproduce the compiler output.
+    A fresh verifier may need Cargo to fetch dependencies from the locked graph.
+    """
+    source = Path(__file__).resolve().parents[1]
+    version = tomllib.loads(plain(source / "Cargo.toml").decode())["package"]["version"]
+    name = name_of(version, target)
+    check(path.name == name + ".tar.gz" and not path.is_symlink(), "archive identity")
+    path = path.resolve(strict=True)
+    raw = plain(path)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = verify_linux.unpack(path, Path(tmp).resolve(), name)
+        binary = plain(folder / "pixelaudit")
+        check_cli(target, binary, version)
+        receipt = public_inputs.receipt(source, target, folder / "pixelaudit")
+        check(plain(folder / "build.json") == encode(receipt), "unexpected build record")
+        files = minimal(source, target, binary, receipt, offline=False)
+        expected = with_checksums(files)
+        # Regenerate the complete deterministic archive, including tar metadata
+        # and the end of the gzip stream. Reject extra or unaccounted bytes.
+        check(compressed(name, expected) == raw, "distribution differs from the locked sources")
+    return {
+        "sha256": sha(raw),
+        "version": version,
+        "target": target,
+        "source": receipt["source_commit"],
+        "binary_sha256": receipt["binary_sha256"],
+        "libraries": len(json.loads(files["notices/packages.json"][0])),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("build", type=Path)
-    parser.add_argument("dest", type=Path)
+    parser.add_argument(
+        "--verify",
+        type=Path,
+        metavar="ARCHIVE",
+        help="Check the archive with the matching native toolchain before running it.",
+    )
+    parser.add_argument("build", type=Path, nargs="?")
+    parser.add_argument("dest", type=Path, nargs="?")
     parser.add_argument("target", choices=TARGETS)
     args = parser.parse_args()
+    if args.verify is not None:
+        if args.build is not None or args.dest is not None:
+            parser.error("expected --verify ARCHIVE TARGET")
+        print("PIXELAUDIT_HOST_OK", json.dumps(verify(args.verify, args.target), sort_keys=True))
+        return
+    if args.build is None or args.dest is None:
+        parser.error("expected BUILD_DIR NEW_DIR TARGET")
     source = Path(__file__).resolve().parents[1]
     build = args.build.resolve(strict=True)
     folder = build / args.target

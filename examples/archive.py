@@ -11,6 +11,7 @@ import re
 import sys
 import zipfile
 import zlib
+from decimal import Decimal
 from pathlib import Path
 
 LIMIT = 8 << 20
@@ -399,6 +400,55 @@ def check_handoff(view, report, analysis, changes, change_digest):
     require(identical(view["agent"], expected))
 
 
+def checked_template(prefix, report):
+    """Verify both static summaries against this example's checked one-chart result.
+
+    check_report enforces a captured, schema-1 input/full run with valid
+    attachments and no side violations. The only possible difference is
+    VALUE at model_input. Never copy summary fields from the HTML payload.
+    """
+    m = report["cases"][0]["stages"]["model_input"]["metrics"]
+    pixels, peak, at = m["different_pixels"], m["max_abs"], m["max_at_xyc"]
+    if pixels:
+        zh, en = "数值超差", "Values over tolerance"
+    elif peak:
+        zh, en = "数值不同，在容差内", "Different, within tolerance"
+    else:
+        zh, en = "数值完全相同", "Exactly equal"
+    # The CLI prints a shortest round-tripping decimal without exponent
+    # notation. Expand small residuals and omit the fractional zero on 0/1.
+    value = format(Decimal(str(peak)), "f") if peak else "0"
+    if "." in value:
+        value = value.rstrip("0").rstrip(".")
+    if at is not None:
+        value += f" @ [{at[0]},{at[1]},{at[2]}]"
+    skipped = report["mode"] == "input"
+    zh_skip = "未核上游阶段 · " if skipped else ""
+    en_skip = "Upstream stages unchecked · " if skipped else ""
+    summary = (
+        f"<strong>{report['status']} / {report['exit_code']}</strong>"
+        f'<p lang="zh-CN">#1 模型输入 · {zh} · 超差像素 {pixels} · 最大绝对差 {value}'
+        f" · 参考端符合输入规则 · 候选端符合输入规则 · {zh_skip}模型效果未测</p>"
+        f'<p lang="en">#1 Model input · {en} · Pixels over tolerance {pixels}'
+        f" · Max absolute error {value} · Reference compliant · Candidate compliant"
+        f" · {en_skip}Model effects untested</p>"
+    ).encode()
+    before = (
+        b'<noscript><style>header,main,dialog{display:none}</style><article class="wrap panel">\n'
+        b"<h1>PixelAudit</h1>"
+    )
+    after = (
+        '\n<p lang="zh-CN">这里只显示首份报告的摘要。启用本地 JavaScript 查看明细，或读取配套 JSON。</p>\n'
+        '<p lang="en">Summary of the first report. Enable local JavaScript for details '
+        "or read the companion JSON.</p>\n</article></noscript>\n"
+    ).encode()
+    require(len(re.findall(rb"</?noscript\b", prefix, re.I)) == 2)
+    require(prefix.endswith(before + summary + after))
+    # Compare all static bytes, including the wrapper, instructions and CSP.
+    # Neither this normalized copy nor the summary replaces archived bytes.
+    return prefix[: -len(summary + after)] + after
+
+
 def check_view(files, folder, report, job, changes):
     raw = files[folder + "/report.json"]
     analysis = decode(files[folder + "/analysis.json"])
@@ -484,7 +534,7 @@ def check_view(files, folder, report, job, changes):
     require(embedded == raw)
     change_digest = digest(files[folder + "/changes.json"]) if changes else None
     check_handoff(view, report, analysis, changes, change_digest)
-    return prefix, suffix
+    return checked_template(prefix, report), suffix
 
 
 def validate(files, root, *, diff=False, control=False, revision=None, run_id=None):

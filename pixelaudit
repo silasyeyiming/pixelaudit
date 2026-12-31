@@ -1,11 +1,10 @@
 #!/bin/sh
-# Source-tree launcher. Distributed executables run directly.
+# Source checkout only. Ask Cargo to check freshness after switching revisions.
+# Distributed binaries have no build-time dependencies.
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-if [ ! -x "$root/target/release/pixelaudit" ]; then
-    (
-        cd "$root"
-        CARGO_TARGET_DIR="$root/target" cargo build --release --locked
-    )
-fi
+(
+    cd "$root"
+    CARGO_TARGET_DIR="$root/target" cargo build --quiet --release --locked
+)
 exec "$root/target/release/pixelaudit" "$@"

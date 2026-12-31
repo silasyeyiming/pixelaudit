@@ -9,6 +9,7 @@ PixelAudit is built from Rust sources using the versions and registry checksums 
 - `notices/packages.json` lists the target-specific packages resolved from the lock file, dependency license expressions, upstream crate checksums and corresponding notice files. The list can include build-time dependencies.
 - `notices/` contains the upstream copyright, notice and license files from those packages. Some notices contain their original authors' names and public contact information.
 - `notices/rust/COPYRIGHT-library.html` and adjacent license texts come from the Rust toolchain used to build the executable. `build.json` records the compiler, target, CLI digest and build-input fingerprint.
+- Native Linux GNU archives link against the system libraries listed in `build.json`. The highest required GLIBC symbol version describes the linked executable. Runtime tests target Ubuntu 24.04. The archive does not bundle the operating system libraries.
 - The Linux musl cross-build is for internal compatibility testing only. It has no native qualification. Review the static runtime, including libc and unwinding components, separately before considering redistribution.
 
 The project license applies to PixelAudit. See the dependency inventory and the accompanying notices for the third-party components included in each binary distribution.

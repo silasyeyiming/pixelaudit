@@ -488,7 +488,7 @@
       "const": "pixelaudit.evidence/2"
     },
     "engine_version": {
-      "const": "0.1.0"
+      "const": "0.1.1"
     },
     "current": {
       "oneOf": [

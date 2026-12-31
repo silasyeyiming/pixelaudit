@@ -40,18 +40,20 @@ function handoffJson(data) {
   const choices = (s, items) => {
     s.replaceChildren(...items.map(([k, v]) => new Option(v, k)));
   };
+  // @language
+  // @inputs
   const keyOrder = ["decoded", "resized", "letterbox", "model_input"];
-  const stageName = { decoded: "解码后", resized: "缩放后", letterbox: "补边后", model_input: "模型输入" };
+  const stageName = { decoded: L("解码后", "Decoded"), resized: L("缩放后", "Resized"), letterbox: L("补边后", "Padded"), model_input: L("模型输入", "Model input") };
   const labels = {
-    PASS: "通过",
-    DIFF: "有差异",
-    INCOMPLETE: "证据不足",
-    SKIP: "跳过",
-    resolved: "差异消失",
-    persistent: "仍有差异",
-    new: "新增差异",
-    unverified: "无法复验",
-    unchanged: "持续通过",
+    PASS: L("通过", "Pass"),
+    DIFF: L("有差异", "Difference"),
+    INCOMPLETE: L("证据不足", "Incomplete"),
+    SKIP: L("跳过", "Skipped"),
+    resolved: L("差异消失", "No longer seen"),
+    persistent: L("仍有差异", "Persistent"),
+    new: L("新增差异", "New difference"),
+    unverified: L("无法复验", "Unverified"),
+    unchanged: L("持续通过", "Still passing"),
   };
   const symbols = { PASS: "✓", DIFF: "△", INCOMPLETE: "!", SKIP: "–" };
   const rank = { INCOMPLETE: 0, DIFF: 1, PASS: 2 };
@@ -63,348 +65,49 @@ function handoffJson(data) {
   const caseLabel = (c) => {
     if (!c.first_diff) return labels[c.status];
     const codes = c.stages[c.first_diff].codes;
-    const prefix = c.status === "INCOMPLETE" ? "证据不足 + " : "";
-    if (codes.includes("ABI")) return prefix + (c.first_diff === "model_input" ? "输入约定违规" : "接口约定违规");
-    if (codes.includes("GEOMETRY")) return prefix + "几何约定违规";
-    if (codes.includes("SHAPE")) return prefix + (view.answer3 ? "形状不符" : "超差（尺寸约定）");
-    if (codes.includes("NONFINITE")) return prefix + "含非有限值";
-    if (codes.includes("RANGE")) return prefix + "值域违规";
-    return prefix + "数值超差";
+    const prefix = c.status === "INCOMPLETE" ? L("证据不足 + ", "Incomplete + ") : "";
+    if (codes.includes("ABI")) return prefix + (c.first_diff === "model_input" ? L("输入约定违规", "Input rule violation") : L("接口约定违规", "Interface violation"));
+    if (codes.includes("GEOMETRY")) return prefix + L("几何约定违规", "Geometry violation");
+    if (codes.includes("SHAPE")) return prefix + (view.answer3 ? L("形状不符", "Shape mismatch") : L("超差（尺寸约定）", "Size violation"));
+    if (codes.includes("NONFINITE")) return prefix + L("含非有限值", "Nonfinite values");
+    if (codes.includes("RANGE")) return prefix + L("值域违规", "Range violation");
+    return prefix + L("数值超差", "Over tolerance");
   };
   const statusLabel = (s) => {
-    if (!quick && s === "DIFF") return "未通过";
-    if (!quick && s === "persistent") return "样本仍未通过";
-    return (s === "resolved" && !view.job ? "快照" : "") + labels[s];
+    if (!quick && s === "DIFF") return L("未通过", "Failed");
+    if (!quick && s === "persistent") return L("样本仍未通过", "Sample still failing");
+    return (s === "resolved" && !view.job ? L("快照", "Snapshot·") : "") + labels[s];
   };
   const badge = (s, big = false) =>
     dom("span", "tag " + s + (big ? " big" : ""), [symbols[s], statusLabel(s)].filter(Boolean).join(" "));
   const count = (n) => n.toLocaleString("en-US");
   const fmt = (n) => (n === 0 ? "0" : Number(n.toPrecision(6)).toString());
-  const dims = (a) => (a ? a.join(" × ") : "未采集");
+  const dims = (a) => (a ? a.join(" × ") : L("未采集", "Not captured"));
   const point = (a) => (a ? "(" + a.join(", ") + ")" : "—");
   const coordinate = (a) => "[" + a.join(", ") + "]";
-  const modeLabel = (m) => (m === "input" ? "仅查输入" : "完整诊断");
-  const list = JSON.parse($("payload").textContent);
-  async function inflate(data) {
-    const compressed = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate"));
-    return new Response(stream).arrayBuffer();
-  }
+  const modeLabel = (m) => (m === "input" ? L("仅查输入", "Input only") : L("完整诊断", "All stages"));
+  let list;
   try {
-    const decoder = new TextDecoder("utf-8", { fatal: true });
-    for (const v of list)
-      for (const key of ["raw", "handoffs", "explain", "review", "answer2", "answer3", "groups"]) {
-        const packed = key + "_zlib";
-        if (!(packed in v)) continue;
-        const raw = decoder.decode(await inflate(v[packed]));
-        // Keep the original report string byte-for-byte for JSON export.
-        if (key === "review") v.review_raw = raw;
-        else v[key] = key === "raw" ? raw : JSON.parse(raw);
-        delete v[packed];
-      }
+    list = await readReports($("payload").textContent);
   } catch {
-    $("overview").replaceChildren(
-      div(
-        "warning",
-        "无法解压报告。请确认 HTML 完整，并使用支持 DecompressionStream 的现代浏览器，或直接阅读配套的 JSON 文件。",
-      ),
-    );
-    $("download").disabled = true;
-    $("detail").hidden = true;
-    $("evidence").hidden = true;
+    invalidReport(L("无法解压报告。请确认 HTML 完整，并使用支持 DecompressionStream 的现代浏览器，或直接阅读配套的 JSON 文件。", "Cannot unpack the report. Use an intact copy in a browser with DecompressionStream or read the companion JSON."));
     return;
   }
-  // A summary can be sparse and any numbered projection can arrive in a
-  // different order. Only the original report defines the ordinal.
-  function numbered(rows, size, field = "sample", complete = true) {
-    const index = new Map();
-    for (const row of rows) {
-      const n = row[field];
-      if (!Number.isInteger(n) || n < 1 || n > size || index.has(n)) throw Error("sample");
-      index.set(n, row);
-    }
-    if (complete && index.size !== size) throw Error("incomplete index");
-    return index;
-  }
-  // The complete projection is written by the engine. Never infer an old
-  // declaration from a fault code, a sample position from an input ID, or a
-  // verdict from pixels. This consistency check does not authenticate HTML.
-  function indexAnswer(v, r) {
-    const a = v.answer2;
-    const history = a.checks.history;
-    const counts = v.agent.summary;
-    if (!v.review || a.format !== "pixelaudit.answer/2" ||
-        a.status !== r.status || a.exit_code !== r.exit_code || a.scope !== r.scope ||
-        a.report_sha256 !== v.review.report_sha256 || a.evidence_sha256 !== v.review.evidence_sha256 ||
-        a.previous_sha256 !== v.review.previous_sha256 || a.changes_sha256 !== v.review.changes_sha256 ||
-        Object.keys(counts).some(k => a.summary[k] !== counts[k]) ||
-        a.focus.returned !== counts.total || a.focus.remaining !== 0 ||
-        !(v.changes ? ["REPORT_ONLY", "RECOMPUTED"].includes(history) : history === "NONE"))
-      throw Error("inconsistent batch evidence");
-    const rows = numbered(a.focus.items, counts.total);
-    const changes = v.changes && new Map(v.changes.cases.map(c => [c.id, c.change]));
-    for (const [n, row] of rows) {
-      const original = r.cases[n - 1], m = original.stages.model_input.metrics;
-      const now = row.current, input = now.model_input;
-      if (row.change !== changes?.get(original.id) || !!row.previous !== !!changes ||
-          now.status !== original.status || now.first_diff !== original.first_diff ||
-          now.final_input !== original.final_input || !Array.isArray(row.gaps) || !Array.isArray(row.contracts))
-        throw Error("inconsistent sample evidence");
-      const invalid = original.stages.model_input.codes.some(code => ["RANGE", "NONFINITE"].includes(code));
-      if (m && !invalid && (m.max_abs !== input.max_abs || m.different_elements !== input.over_tolerance_elements ||
-                m.different_pixels !== input.over_tolerance_pixels ||
-                JSON.stringify(input.max_at_xyc) !== JSON.stringify(m.max_at_xyc)))
-        throw Error("inconsistent input metrics");
-      if ((!m || invalid) && [input.nonzero_elements, input.over_tolerance_elements, input.max_abs].some(v => v != null))
-        throw Error("unavailable input metrics");
-      if (history === "REPORT_ONLY" &&
-          (row.previous.model_input.nonzero_elements != null ||
-           row.contracts.some(d => d.field !== "shape" && d.previous !== "UNKNOWN")))
-        throw Error("unrecorded history");
-    }
-    v.answers = rows;
-  }
-  // Only the closed vocabulary of answer/3 focus.items is copyable. Exclude
-  // free text, optional local trials, identifiers and paths. This is a privacy
-  // guard, not an authenticity check. For that use inspect with a trusted pin.
-  const factKeys = new Set(`sample current previous change gaps issues status first_diff first_numeric first_contract
-    final_input geometry stages decoded resized letterbox model_input relation ref cand evidence origin
-    pad_ltrb resized_wh valid_xyxy_exclusive codes ref_codes cand_codes coverage numeric rules semantics
-    max_abs max_at_xyc mean_abs nonzero_elements nonzero_reason nonzero_source first_over_reason first_over_xyc
-    over_tolerance_elements over_tolerance_pixels reason source expected value_range wh wh_source declared
-    channels dtype layout range shape stage code side field observed_current observed_previous`.split(/\s+/));
-  const factTokens = new Set(`<f4 |u1 BGR RGB HWC NCHW NHWC ABI AGREE BASELINE_CHANGED CASE_SET COMPARABLE
-    COMPLIANT CONFLICT DERIVED DIFF EQUAL EVIDENCE_GAP GEOMETRY GEOMETRY_INVALID GEOMETRY_MISSING HASH INCOMPLETE
-    IO LIMIT MISSING NEW NONFINITE NOT_APPLICABLE NOT_CHECKED NOT_COMPARABLE NOT_DECLARED NOT_RECORDED
-    NO_LONGER_OBSERVED NO_RECORD OBSERVED OPTIONAL_CHECKED OPTIONAL_MISSING OPTIONAL_SKIPPED ORIGINAL_INVALID
-    OUT_OF_SCOPE OVER_TOLERANCE PASS PERSISTENT PHYSICAL_ABI_MISMATCH POLICY PREVIOUS_REPORT RANGE REPORT
-    REPORT_ONLY REQUIRED_CHECKED REQUIRED_MISSING SCAN SCHEMA SHAPE SHAPE_MISMATCH SIDE_REPORTED SKIP SKIPPED
-    SOURCE_MISMATCH SUITE UNAVAILABLE UNKNOWN UNSAFE_PATH UNVERIFIED VALUE WITHIN_TOLERANCE ZERO_MAXIMUM
-    cand channels decoded derived dtype layout letterbox model_input new observed pair persistent ref
-    resized resolved synthetic unchanged unverified`.split(/\s+/));
-  function safeStageRow(x) {
-    if (x === null || typeof x === "boolean") return true;
-    if (typeof x === "number") return Number.isFinite(x);
-    if (typeof x === "string") return factTokens.has(x);
-    if (Array.isArray(x)) return x.every(safeStageRow);
-    return Object.keys(x).every(k => factKeys.has(k) && safeStageRow(x[k]));
-  }
-  // Match the two redacted projections to the same report and sample numbers.
-  // The browser does not re-run comparisons, infer missing history or open files.
-  function indexStages(v, r) {
-    const a = v.answer3, old = v.answer2;
-    const eq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-    const differs = (x, y, keys) => keys.some(k => !eq(x[k], y[k]));
-    if (!old || a.format !== "pixelaudit.answer/3" || a.redacted !== true ||
-        a.operation_status !== "OK" || a.focus.selection !== "all" ||
-        a.focus.remaining !== 0 || a.focus.returned !== r.cases.length || a.focus.total !== r.cases.length ||
-        differs(a, old, ["status", "command", "scope", "exit_code", "mode", "engine_version",
-          "decision", "summary", "atol", "rtol", "target_wh", "comparable", "skipped", "changes",
-          "review_sha256", "report_sha256", "evidence_sha256", "previous_sha256", "changes_sha256"]) ||
-        differs(a.checks, old.checks, ["current", "history", "archive", "build"]) ||
-        ["within_side_continuity", "model_effect", "propagation"].some(k => a.checks[k] !== "NOT_CHECKED"))
-      throw Error("inconsistent stage projection");
-    const rows = numbered(a.focus.items, r.cases.length);
-    for (const [n, row] of rows) {
-      const from = v.answers.get(n);
-      if (!safeStageRow(row) || differs(row, from, ["gaps", "change"]) || !!row.previous !== !!from.previous ||
-          !Array.isArray(row.issues)) throw Error("inconsistent issues");
-      for (const round of row.previous ? ["current", "previous"] : ["current"]) {
-        const item = row[round], prior = round === "previous";
-        if (differs(item, from[round], ["status", "first_diff", "final_input"]) ||
-            !item.geometry || ![item.first_numeric, item.first_contract].every(k => k === null || keyOrder.includes(k)))
-          throw Error("inconsistent round");
-        for (const key of keyOrder) {
-          const stage = item.stages[key], m = stage.numeric;
-          if (!stage.rules.expected || !stage.rules.ref || !stage.rules.cand ||
-              m.source !== (prior ? "PREVIOUS_REPORT" : "REPORT") ||
-              !Array.isArray(stage.codes) || !Array.isArray(stage.ref_codes) || !Array.isArray(stage.cand_codes))
-            throw Error("missing rules");
-          const older = key === "model_input" ? from[round].model_input : from[round].stages?.[key];
-          if (older && ["max_abs", "max_at_xyc", "nonzero_elements", "over_tolerance_elements",
-              "over_tolerance_pixels", "first_over_xyc"].some(k => older[k] != null && !eq(older[k], m[k])))
-            throw Error("inconsistent stage record");
-          if (prior) {
-            if (a.checks.history === "REPORT_ONLY" && (stage.rules.ref.declared !== null ||
-                stage.rules.cand.declared !== null || m.nonzero_elements !== null || m.first_over_xyc !== null))
-              throw Error("unrecorded previous facts");
-            continue;
-          }
-          const raw = r.cases[n - 1].stages[key], metrics = raw.metrics;
-          const original = v.reviewRows.get(n).stages[key].numeric;
-          const equivalent = { DIFF: "OVER_TOLERANCE", SKIP: "UNAVAILABLE" }[original] || original;
-          if (differs(stage, raw, ["status", "codes", "ref_codes", "cand_codes"]) ||
-              m.relation !== equivalent || m.mean_abs !== (metrics?.mean_abs ?? null) ||
-              m.max_abs !== (metrics?.max_abs ?? null) || !eq(m.max_at_xyc, metrics?.max_at_xyc ?? null) ||
-              m.over_tolerance_elements !== (metrics?.different_elements ?? null) ||
-              m.over_tolerance_pixels !== (metrics?.different_pixels ?? null))
-            throw Error("inconsistent stage metrics");
-        }
-      }
-    }
-    v.stageRows = rows;
-  }
-  // The Rust comparison supplied these groups. Reject a stale projection,
-  // including an overlap at a range boundary, before enabling any shortcuts.
-  function indexGroups(v, r) {
-    if (!v.stageRows || !Array.isArray(v.groups) || !v.groups.length || v.groups.length > r.cases.length)
-      throw Error("group index missing");
-    const seen = new Set();
-    const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    // These checks only use facts actually embedded in the HTML. A prior
-    // report, raw inputs and signatures still need an independent reader.
-    const sameObservation = n => {
-      const row = v.stageRows.get(n), saved = v.reviewRows.get(n);
-      const shapes = keyOrder.map(k => {
-        const f = r.cases[n - 1].stages[k];
-        return [f.ref_shape, f.cand_shape];
-      });
-      return JSON.stringify([row, shapes, saved.original, saved.attachments],
-        (key, value) => ["sample", "mean_abs", "max_abs"].includes(key) ? undefined : value);
-    };
-    const accumulate = (peaks, k, n, value) => {
-      if (value == null) return;
-      if (!Number.isFinite(value)) throw Error("invalid peak");
-      const p = peaks[k] ||= { min: value, max: value, min_sample: n, max_sample: n };
-      if (value < p.min) { p.min = value; p.min_sample = n; }
-      if (value > p.max) { p.max = value; p.max_sample = n; }
-    };
-    const verify = (actual, expected) => {
-      if (expected == null ? actual !== null :
-          !actual || Object.keys(expected).some(k => actual[k] !== expected[k]))
-        throw Error("inconsistent group extrema");
-    };
-    for (const g of v.groups) {
-      let end = 0, sum = 0, observation;
-      const current = {}, previous = {};
-      if (!!g.previous_max_abs !== !!v.changes) throw Error("inconsistent group history");
-      if (!Array.isArray(g.members) || !g.members.length ||
-          g.members[0][0] !== g.representative || g.members.length > r.cases.length)
-        throw Error("invalid representative");
-      for (const pair of g.members) {
-        if (!Array.isArray(pair) || pair.length !== 2 || !pair.every(Number.isInteger))
-          throw Error("invalid interval");
-        const [lo, hi] = pair;
-        if (lo <= end || lo > hi || hi > r.cases.length) throw Error("invalid interval bounds");
-        end = hi;
-        for (let n = lo; n <= hi; ++n) {
-          const row = v.stageRows.get(n);
-          if (seen.has(n) || !row || (row.change ?? null) !== g.change ||
-              !equal(row.gaps, g.gaps) || !equal(row.issues, g.issues) ||
-              ["status", "first_diff", "first_numeric", "first_contract", "final_input"]
-                .some(k => row.current[k] !== g[k])) throw Error("different observation");
-          seen.add(n);
-          ++sum;
-          for (const k of keyOrder) {
-            const f = row.current.stages[k], s = g.stages[k];
-            if (["status", "semantics", "coverage"].some(key => s[key] !== f[key]) ||
-                ["relation", "reason", "over_tolerance_pixels", "over_tolerance_elements",
-                  "nonzero_elements", "first_over_xyc", "max_at_xyc"].some(key => !equal(s[key], f.numeric[key])))
-              throw Error("different metric");
-            const raw = r.cases[n - 1].stages[k];
-            for (const side of ["ref_shape", "cand_shape"]) {
-              if (!equal(s[side], raw.codes.includes("SHAPE") ? raw[side] : undefined))
-                throw Error("inconsistent group shape");
-            }
-            accumulate(current, k, n, f.numeric.max_abs);
-            if (row.previous) accumulate(previous, k, n, row.previous.stages[k].numeric.max_abs);
-          }
-          if (g.count > 1) {
-            const key = sameObservation(n);
-            if (sum === 1) observation = key;
-            if (observation !== key) throw Error("mixed observations");
-          }
-        }
-      }
-      for (const k of keyOrder) {
-        verify(g.stages[k].max_abs, current[k]);
-        if (v.changes) verify(g.previous_max_abs[k], previous[k]);
-      }
-      if (sum !== g.count) throw Error("wrong group count");
-    }
-    if (seen.size !== r.cases.length) throw Error("missing sample");
-  }
-  function indexView(v) {
-    const r = JSON.parse(v.raw);
-    if (r.format) return; // A bare NPY pair has no sample ordinals.
-    const total = r.cases.length;
-    v.bySample = numbered(v.handoffs, total, "selected_sample");
-    if (v.explain) v.trials = numbered(v.explain.cases, total);
-    const summary = numbered(v.agent.cases, total, "sample", false);
-    if (r.originals) v.originals = numbered(r.originals.cases, total);
-    if (v.review_raw !== undefined) {
-      const review = JSON.parse(v.review_raw);
-      if (
-        review.format !== "pixelaudit.review/1" ||
-        review.report_sha256 !== v.agent.report_sha256 ||
-        review.attachments_sha256 !== v.agent.attachments_sha256 ||
-        review.previous_sha256 !== v.agent.previous_sha256 ||
-        review.changes_sha256 !== v.agent.changes_sha256 ||
-        review.explain_sha256 !== (v.agent.explain_sha256 || v.bySample.get(1)?.explain_sha256) ||
-        review.status !== r.status ||
-        review.exit_code !== r.exit_code ||
-        review.originals.requested !== !!r.originals ||
-        typeof review.ticket !== "string" ||
-        Object.keys(v.agent.summary).some((k) => review.summary[k] !== v.agent.summary[k])
-      ) throw Error("inconsistent review");
-      v.review = review;
-      v.reviewRows = numbered(review.cases, total);
-      if (review.action.sample !== null && !v.reviewRows.has(review.action.sample)) throw Error("action");
-      const shown = new Set(review.ticket_samples);
-      if (
-        shown.size !== review.ticket_samples.length ||
-        review.ticket_samples.some((n) => !v.reviewRows.has(n) || v.reviewRows.get(n).status === "PASS") ||
-        review.ticket_omitted !== total - review.summary.passed - shown.size
-      ) throw Error("ticket ordinals");
-    }
-    if (v.answer2 !== undefined) indexAnswer(v, r);
-    if (v.answer3 !== undefined) indexStages(v, r);
-    if (v.groups !== undefined) {
-      // An older report without the detailed projection cannot support
-      // group links, even if a partial export retained a groups member.
-      if (v.answer3 === undefined) delete v.groups;
-      else indexGroups(v, r);
-    }
-    for (const [n, patch] of v.bySample) {
-      const original = r.cases[n - 1], row = patch.cases[0];
-      if (patch.cases.length !== 1 || row.sample !== n) throw Error("handoff");
-      const trial = v.trials?.get(n);
-      const projected = [row];
-      if (summary.has(n)) projected.push(summary.get(n));
-      if (v.reviewRows) {
-        const reviewCase = v.reviewRows.get(n);
-        projected.push(reviewCase);
-      }
-      for (const item of projected) {
-        if (item.status !== original.status || item.first_diff !== original.first_diff ||
-            item.final_input !== original.final_input) throw Error("different case");
-        const png = v.originals?.get(n);
-        for (const k of ["reason", "decoded", "size_match", "suite_match", "ref_match", "cand_match"]) {
-          if (item.original?.[k] !== png?.[k]) throw Error("original association");
-        }
-        if (item.explain && (item.explain.padding.status !== trial?.padding.status ||
-            item.explain.fp16.status !== trial?.fp16.status)) throw Error("different trial");
-      }
-    }
-  }
+  // @archive
   try {
     list.forEach(indexView);
   } catch {
-    $("overview").replaceChildren(
-      div("warning", "报告样本序号缺失、重复或明细不匹配。请从可信来源取回完整结果目录并核对原报告。"),
-    );
-    $("download").disabled = true;
-    $("detail").hidden = true;
-    $("evidence").hidden = true;
+    invalidReport(L("报告样本序号缺失、重复或明细不匹配。请从可信来源取回完整结果目录并核对原报告。", "Inconsistent sample details. Retrieve the original report and verify the full directory."));
     return;
   }
   const isDemo = list.length > 1;
+  // @glance
   const titleOf = (v) => {
     const r = JSON.parse(v.raw);
-    if (v.changes) return v.job ? "构建复验" : "快照复验";
-    if (r.mode === "input") return "仅查输入";
-    if (r.status === "INCOMPLETE") return r.cases.some((c) => c.first_diff) ? "缺项与超差" : "缺少证据";
-    return "完整诊断";
+    if (v.changes) return v.job ? L("构建复验", "Build recheck") : L("快照复验", "Snapshot recheck");
+    if (r.mode === "input") return L("仅查输入", "Input only");
+    if (r.status === "INCOMPLETE") return r.cases.some((c) => c.first_diff) ? L("缺项与超差", "Missing and over tolerance") : L("缺少证据", "Missing evidence");
+    return L("完整诊断", "All stages");
   };
   let view,
     report,
@@ -443,49 +146,49 @@ function handoffJson(data) {
     return null;
   }
   function describeDifference(c) {
-    if (!c.first_diff) return c.status === "PASS" ? "在当前策略下通过" : "证据不足，无法完成检查";
+    if (!c.first_diff) return c.status === "PASS" ? L("在当前策略下通过", "Passed under this policy") : L("证据不足，无法完成检查", "Insufficient evidence to complete the check");
     const k = c.first_diff;
     const d = c.stages[k];
     const a = dimensions(d.ref_shape, k, "ref", c),
       b = dimensions(d.cand_shape, k, "cand", c);
     if (a && b && d.codes.includes("SHAPE") && !d.codes.includes("ABI")) {
-      const changes = ["宽度", "高度"]
-        .map((v, i) => (a[i] !== b[i] ? v + "相差 " + Math.abs(a[i] - b[i]) + " px" : ""))
+      const changes = [L("宽度", "Width"), L("高度", "Height")]
+        .map((v, i) => (a[i] !== b[i] ? v + L("相差 ", " differs by ") + Math.abs(a[i] - b[i]) + " px" : ""))
         .filter(Boolean);
-      if (changes.length) return stageName[k] + "，" + changes.join("，");
-      return stageName[k] + "，两端尺寸均不符合约定";
+      if (changes.length) return stageName[k] + L("，", " · ") + changes.join(L("，", ", "));
+      return stageName[k] + L("，两端尺寸均不符合约定", " · Both sizes violate the stated rule");
     }
     return stageName[k] + " · " + caseLabel(c);
   }
   const originalOf = (c) => view.originals?.get(sampleOf(c));
   const reviewOf = (c) => view.reviewRows?.get(sampleOf(c));
   const originalReasons = {
-    MISSING: "缺少 PNG 原件",
-    ALIAS: "原件文件名或别名有歧义",
-    UNSAFE_PATH: "原件路径不安全",
-    IO: "原件读取失败",
-    LIMIT: "原件超出读取限制",
-    INVALID_PNG: "原件无法按 RGB8 PNG 解码",
-    SIZE_MISMATCH: "原件尺寸与套件不符",
-    HASH_MISMATCH: "原件摘要与套件不符",
-    SOURCE_MISMATCH: "原件与采集声明未能对应",
+    MISSING: L("缺少 PNG 原件", "Missing original PNG"),
+    ALIAS: L("原件文件名或别名有歧义", "Ambiguous original filename or alias"),
+    UNSAFE_PATH: L("原件路径不安全", "Unsafe original path"),
+    IO: L("原件读取失败", "Original read failed"),
+    LIMIT: L("原件超出读取限制", "Original exceeds the read limit"),
+    INVALID_PNG: L("原件无法按 RGB8 PNG 解码", "Cannot decode the original as RGB8 PNG"),
+    SIZE_MISMATCH: L("原件尺寸与套件不符", "Dimensions differ from the suite"),
+    HASH_MISMATCH: L("原件摘要与套件不符", "Original digest differs from the suite"),
+    SOURCE_MISMATCH: L("原件与采集声明未能对应", "Original does not match the captured declarations"),
   };
-  const liveScope = "现场已按套件读取 PNG 并核对采集绑定，未另做 --originals 目录核验。";
+  const liveScope = L("现场已按套件读取 PNG 并核对采集绑定，未另做 --originals 目录核验。", "Live capture read PNGs against the suite and verified capture bindings. No separate --originals audit ran.");
   function sourceLine(c) {
     const original = originalOf(c);
     if (!original && view.live) return liveScope;
-    if (!original) return "未核原件 · 只核对套件和两端声明，未读取 PNG 实物";
+    if (!original) return L("未核原件 · 只核对套件和两端声明，未读取 PNG 实物", "Original unchecked · Only the suite and declarations were checked. PNG files were not read.");
     const claims = {
-      MATCH: "相符", MISMATCH: "不符", UNCHECKED: "未核", INVALID: "无效", NO_RECORD: "缺记录",
+      MATCH: L("相符", "Match"), MISMATCH: L("不符", "Mismatch"), UNCHECKED: L("未核", "Unchecked"), INVALID: L("无效", "Invalid"), NO_RECORD: L("缺记录", "Not recorded"),
     };
-    const result = (b) => b == null ? "未核" : b ? "相符" : "不符";
+    const result = (b) => b == null ? L("未核", "Unchecked") : b ? L("相符", "Match") : L("不符", "Mismatch");
     return [
-      original.reason ? originalReasons[original.reason] || original.reason : "原件已核",
-      "解码" + (original.decoded == null ? "未核" : original.decoded ? "成功" : "失败"),
-      "尺寸" + result(original.size_match),
-      "套件摘要" + result(original.suite_match),
-      "参考声明" + claims[original.ref_match],
-      "候选声明" + claims[original.cand_match],
+      original.reason ? originalReasons[original.reason] || original.reason : L("原件已核", "Original verified"),
+      L("解码", "Decode ") + (original.decoded == null ? L("未核", "Unchecked") : original.decoded ? L("成功", "Success") : L("失败", "Failed")),
+      L("尺寸", "Dimensions ") + result(original.size_match),
+      L("套件摘要", "Suite digest ") + result(original.suite_match),
+      L("参考声明", "Reference declaration ") + claims[original.ref_match],
+      L("候选声明", "Candidate declaration ") + claims[original.cand_match],
     ].join(" · ");
   }
   function sampleLink(n, title) {
@@ -496,21 +199,26 @@ function handoffJson(data) {
       $("brief").focus({ preventScroll: true });
       $("brief").scrollIntoView({ block: "start" });
     });
-    link.setAttribute("aria-label", "查看原报告样本 #" + n);
+    link.setAttribute("aria-label", L("查看原报告样本 #", "Inspect original report sample #") + n);
     return link;
   }
   function reviewPanel(review, actions) {
     const source = review.originals;
     const scope = source.requested
-      ? "PNG 与两端声明 · 通过 " + source.verified + " / " + review.summary.total +
-        " · 未通过 " + source.failed + (source.extra ? " · 额外项 " + source.extra : "")
-      : view.live ? "双端现场采集 · 网页仅展示当时的记录" : "未核原件 · 仅核对套件与两端声明";
-    const heading = div("row", dom("strong", "", "整批交接"), small(scope));
+      ? L("PNG 与两端声明 · 通过 ", "PNG and declarations · Passed ") + source.verified + " / " + review.summary.total +
+        L(" · 未通过 ", " · Failed ") + source.failed + (source.extra ? L(" · 额外项 ", " · Extra ") + source.extra : "")
+      : view.live ? L("双端现场采集 · 网页仅展示当时的记录", "Live capture · This page shows saved records only") : L("未核原件 · 仅核对套件与两端声明", "Original unchecked · Suite and declarations only");
+    const heading = div("row", dom("strong", "", L("整批交接", "Batch handoff")), small(scope));
     const ticket = div("ticket");
     ticket.id = "ticket-text";
     // The archived ticket covers the comparison, not the enclosing pair.
     // Clarify the scope in the human view only. Never change review.json.
-    const ticketText = view.live ? review.ticket.replace("未核原件。", liveScope) : review.ticket;
+    const ticketText = EN
+      ? [report.status + " / " + report.exit_code, scope, ...review.ticket_samples.map(n => {
+          const c = report.cases[n - 1];
+          return "#" + n + " " + c.status + " · Input " + c.final_input + " · " + nextCheck(c);
+        }), "Read the complete directory to verify all cases and omissions."].join("\n")
+      : view.live ? review.ticket.replace("未核原件。", liveScope) : review.ticket;
     const shown = new Set(review.ticket_samples);
     for (const part of ticketText.split(/(#[1-9]\d*)/g)) {
       const n = Number(part.slice(1));
@@ -518,37 +226,37 @@ function handoffJson(data) {
     }
     const main = div("review-main", heading, ticket);
     if (review.ticket_omitted) {
-      const other = div("other-cases", small("说明外的异常"));
+      const other = div("other-cases", small(L("说明外的异常", "Other affected cases")));
       // Preserve the formal order even if the projection has been permuted.
       const rows = report.cases.map((c) => view.reviewRows.get(sampleOf(c)))
         .filter((row) => row.status !== "PASS" && !shown.has(row.sample));
       for (const row of rows.slice(0, 3)) {
         const stage = stageName[row.first_diff] || labels[row.status];
-        const detail = row.explain?.padding.status === "CONTENT_DIFF" ? " · 内容区仍有差异" : "";
+        const detail = row.explain?.padding.status === "CONTENT_DIFF" ? L(" · 内容区仍有差异", " · Content differences remain") : "";
         other.append(sampleLink(row.sample, "#" + row.sample + " " + stage + detail));
       }
-      if (rows.length > 3) other.append(small("其余 " + (rows.length - 3) + " 例见全表"));
+      if (rows.length > 3) other.append(small(L("其余 ", "See ") + (rows.length - 3) + L(" 例见全表", " more in the full table")));
       main.append(other);
     }
     const feedback = small("");
     feedback.setAttribute("role", "status");
-    const copy = btn("复制交接说明", async () => {
+    const copy = btn(L("复制交接说明", "Copy handoff"), async () => {
       try {
         await navigator.clipboard.writeText(ticketText);
-        feedback.textContent = "已复制整批说明";
+        feedback.textContent = L("已复制整批说明", "Batch note copied");
       } catch {
-        previewCopy("整批交接说明", "剪贴板不可用，已全选。请手动复制。", ticketText);
+        previewCopy(L("整批交接说明", "Batch handoff note"), L("剪贴板不可用，已全选。请手动复制。", "Clipboard unavailable. Copy the selected text manually."), ticketText);
         field.focus();
         field.select();
       }
     });
     copy.id = "copy-ticket";
-    const download = btn("下载全表 JSON", () => downloadJson("review.json", view.review_raw));
+    const download = btn(L("下载全表 JSON", "Download table JSON"), () => downloadJson("review.json", view.review_raw));
     download.id = "download-review";
     const tools = div("review-actions", copy, download);
     if (view.answer2) {
       const answer = view.answer3 || view.answer2;
-      const note = btn("复制整批结论", () => {
+      const note = btn(L("复制整批结论", "Copy batch findings"), () => {
         const changes = answer.changes
           ? Object.entries(answer.changes).map(([key, n]) => statusLabel(key) + " " + n).join(" · ") + "\n"
           : "";
@@ -557,20 +265,20 @@ function handoffJson(data) {
           const m = row.current.stages?.model_input?.numeric || row.current.model_input;
           const desc = ["#" + row.sample, row.change ? statusLabel(row.change) : "", row.current.status,
             ...(view.answer3 ? [
-              "首次数值超差 " + firstStage(row.current.first_numeric),
-              "首次规范冲突 " + firstStage(row.current.first_contract),
-              "输入原位数值 " + relation(m), ...row.issues.map(issueText),
-            ] : ["首个确认差异 " + (stageName[row.current.first_diff] || "未确认")]), gapsIn(row),
-            "最终输入 " + row.current.final_input];
+              L("首次数值超差 ", "First numeric breach ") + firstStage(row.current.first_numeric),
+              L("首次规范冲突 ", "First rule conflict ") + firstStage(row.current.first_contract),
+              L("输入原位数值 ", "Input values in place ") + relation(m), ...row.issues.map(issueText),
+            ] : [L("首个确认差异 ", "First confirmed difference ") + (stageName[row.current.first_diff] || L("未确认", "Unconfirmed"))]), gapsIn(row),
+            L("最终输入 ", "Final input ") + row.current.final_input];
           if (m.over_tolerance_elements != null)
-            desc.push("非零 " + known(m.nonzero_elements) + "，超差 " + m.over_tolerance_elements + " 个元素");
+            desc.push(L("非零 ", "Nonzero ") + known(m.nonzero_elements) + L("，超差 ", ", over tolerance  ") + m.over_tolerance_elements + L(" 个元素", " elements"));
           if (m.max_abs != null)
-            desc.push("峰值 " + m.max_abs + (m.max_at_xyc ? " " + coordinate(m.max_at_xyc) : ""));
+            desc.push(L("峰值 ", "Peak ") + m.max_abs + (m.max_at_xyc ? " " + coordinate(m.max_at_xyc) : ""));
           return desc.filter(Boolean).join(" · ");
         });
-        if (rows.length > details.length) details.push("另有 " + (rows.length - details.length) + " 例未展开。");
-        const provenance = "review.json SHA-256  " + answer.review_sha256 + "（请另向可信来源核对）";
-        previewCopy("整批结论", "列出本次异常和已核验恢复项，最多展开 8 例。", [
+        if (rows.length > details.length) details.push(L("另有 ", "Plus ") + (rows.length - details.length) + L(" 例未展开。", " more cases."));
+        const provenance = "review.json SHA-256  " + answer.review_sha256 + L("（请另向可信来源核对）", " · Check against an independent trusted source");
+        previewCopy(L("整批结论", "Batch findings"), L("列出本次异常和已核验恢复项，最多展开 8 例。", "Exceptions and verified recoveries, up to eight cases."), [
           ticketText, view.answer3 && scopeLimit(), skippedLine(), historyLabel[answer.checks.history],
           changes + details.join("\n"), provenance,
         ].filter(Boolean).join("\n"));
@@ -580,7 +288,7 @@ function handoffJson(data) {
       actions.append(note);
     }
     if (!view.job && report.status !== "INCOMPLETE") {
-      const repeat = btn("复制复验命令", recheckCommand);
+      const repeat = btn(L("复制复验命令", "Copy recheck command"), recheckCommand);
       repeat.id = "copy-command";
       repeat.setAttribute("aria-haspopup", "dialog");
       (actions || tools).append(repeat);
@@ -589,14 +297,14 @@ function handoffJson(data) {
     const limits = dom(
       "details",
       "",
-      dom("summary", "", "离线交接需要带什么？"),
-      div("small", "只看结论可携带单个 HTML。核对材料请带完整结果目录和独立取得的可信摘要，复验另需旧报告。"),
-      div("small", "重算还需原套件、策略和双端快照。核过原件的批次另需原始 PNG。网页不会重新核实材料或当前构建。"),
-      div("small", "请按敏感资料保管整份目录。说明可省略异常明细，下载的 review.json 需与整套文件一起核对。"),
+      dom("summary", "", L("离线交接需要带什么？", "What should I take offline?")),
+      div("small", L("只看结论可携带单个 HTML。核对材料请带完整结果目录和独立取得的可信摘要，复验另需旧报告。", "A single HTML file is enough to view the result. To verify it, keep the complete directory and an independent trusted digest. For a recheck, also keep the previous report.")),
+      div("small", L("重算还需原套件、策略和双端快照。核过原件的批次另需原始 PNG。网页不会重新核实材料或当前构建。", "Recomputing requires the original suite, policy and both snapshots. Keep the PNG files if originals were verified. This page does not revalidate files or builds.")),
+      div("small", L("请按敏感资料保管整份目录。说明可省略异常明细，下载的 review.json 需与整套文件一起核对。", "Keep the directory private. The note can omit exceptions. Check review.json together with the other files.")),
     );
     if (records.length > 1) {
       const filters = div("row", limits);
-      for (const [label, value] of [["只看异常", "ANOMALY"], ["查看全部", ""]]) {
+      for (const [label, value] of [[L("只看异常", "Exceptions only"), "ANOMALY"], [L("查看全部", "Show all"), ""]]) {
         const shortcut = btn(label, () => {
           $("query").value = "";
           $("status").value = value;
@@ -620,45 +328,45 @@ function handoffJson(data) {
       c = records[0];
     let title = quick
       ? r.status === "PASS"
-        ? "两份数组在当前容差内一致"
+        ? L("两份数组在当前容差内一致", "Arrays match within tolerance")
         : r.result.codes.includes("SHAPE")
-          ? "数组形状不同"
+          ? L("数组形状不同", "Array shapes differ")
           : r.result.codes.includes("ABI")
-            ? "类型或布局不同"
+            ? L("类型或布局不同", "Data type or layout differs")
             : r.result.codes.includes("NONFINITE")
-              ? "数组中存在非有限值"
-              : "两份数组的数值超差"
+              ? L("数组中存在非有限值", "Nonfinite array values")
+              : L("两份数组的数值超差", "Values exceed tolerance")
       : r.errors.length
-        ? view.review?.originals.extra ? "原件目录有额外项" : "样本集合与套件不一致"
+        ? view.review?.originals.extra ? L("原件目录有额外项", "Extra files in originals") : L("样本集合与套件不一致", "Sample set differs from the suite")
         : r.status === "INCOMPLETE"
-          ? "证据不足" + (records.some((c) => c.first_diff) ? "，仍有已确认的差异" : "")
+          ? L("证据不足", "Incomplete") + (records.some((c) => c.first_diff) ? L("，仍有已确认的差异", " · Confirmed differences remain") : "")
           : view.changes && r.status === "PASS"
             ? view.job
-              ? "构建复验通过，当前样本均符合策略"
-              : "快照复验通过，未核验本次构建"
+              ? L("构建复验通过，当前样本均符合策略", "Build recheck passed for these samples")
+              : L("快照复验通过，未核验本次构建", "Snapshots passed. Current build unverified")
             : r.status === "PASS"
               ? r.mode === "input"
-                ? "最终输入在容差内一致"
-                : "全部已检查阶段通过"
+                ? L("最终输入在容差内一致", "Input matches within tolerance")
+                : L("全部已检查阶段通过", "All checked stages passed")
               : single
                 ? describeDifference(c)
-                : "发现 " + view.agent.summary.confirmed_diff + " 个已确认差异的样本";
+                : L("发现 ", "Found ") + view.agent.summary.confirmed_diff + L(" 个已确认差异的样本", " samples with confirmed differences");
     const answer = view.answer3 || view.answer2;
     const priority = answer && view.review.action.sample;
     if (priority && r.status === "INCOMPLETE" && !r.errors.length)
-      title = "暂缓交付，先核对第 " + priority + " 例";
+      title = L("暂缓交付，先核对第 ", "Hold delivery. Check sample # ") + priority + L(" 例", "");
     const scope = quick
-      ? "快速检查  /  NPY 数组"
-      : (r.scope === "synthetic" ? "合成示例" : view.live ? "双端现场采集" : "实测采集") +
+      ? L("快速检查  /  NPY 数组", "Quick check  /  NPY arrays")
+      : (r.scope === "synthetic" ? L("合成示例", "Synthetic example") : view.live ? L("双端现场采集", "Live capture on both sides") : L("实测采集", "Captured records")) +
         "  /  " +
         modeLabel(r.mode) +
-        (view.changes && !answer ? "  /  历史复验" : "");
+        (view.changes && !answer ? L("  /  历史复验", "  /  History") : "");
     const main = div(
       "",
       div(
         "kicker",
-        scope + (view.answer3 ? "   ·   执行 " + answer.operation_status + "   ·   判定 " + answer.status : "") +
-          "   ·   EXIT " + r.exit_code + (!quick && r.exit_code ? "   ·   本批暂不放行" : ""),
+        scope + (view.answer3 ? L("   ·   执行 ", "   ·   Operation ") + answer.operation_status + L("   ·   判定 ", "   ·   Verdict ") + answer.status : "") +
+          "   ·   EXIT " + r.exit_code + (!quick && r.exit_code ? L("   ·   本批暂不放行", "   ·   Hold this batch") : ""),
       ),
       div("row", dom("h1", "", title), badge(r.status, true)),
     );
@@ -668,21 +376,21 @@ function handoffJson(data) {
       const m = view.agent.metrics;
       const totals = div("totals arrays");
       for (const [name, value] of [
-        ["超差像素", m?.different_pixels],
-        ["超差标量", m?.different_elements],
+        [L("超差像素", "Pixels over tolerance"), m?.different_pixels],
+        [L("超差标量", "Scalars over tolerance"), m?.different_elements],
       ]) {
-        totals.append(div("total " + r.status, dom("span", "count", m ? count(value) : "未知"), name));
+        totals.append(div("total " + r.status, dom("span", "count", m ? count(value) : L("未知", "Unknown")), name));
       }
       top.append(totals);
     } else {
       const summary = view.agent.summary;
       const totals = div("totals");
       for (const [status, label, n] of [
-        ["", "总计", summary.total],
-        ["INCOMPLETE", "证据不足", summary.incomplete],
-        ["DIFF", "已确认差异", summary.confirmed_diff],
-        ["INPUT_DIFF", "输入违规", summary.input_diff],
-        ["PASS", "通过", summary.passed],
+        ["", L("总计", "Total"), summary.total],
+        ["INCOMPLETE", L("证据不足", "Incomplete"), summary.incomplete],
+        ["DIFF", L("已确认差异", "Confirmed"), summary.confirmed_diff],
+        ["INPUT_DIFF", L("输入违规", "Input violations"), summary.input_diff],
+        ["PASS", L("通过", "Pass"), summary.passed],
       ]) {
         const total = single
           ? div("")
@@ -703,13 +411,13 @@ function handoffJson(data) {
     const meta = div("meta");
     const parts = quick
       ? [
-          "参考  " + rgbaName(r.ref_dtype) + " · " + r.ref_layout,
-          "候选  " + rgbaName(r.cand_dtype) + " · " + r.cand_layout,
-          "未核验原件、色序和语义值域",
+          L("参考  ", "Reference  ") + rgbaName(r.ref_dtype) + " · " + r.ref_layout,
+          L("候选  ", "Candidate  ") + rgbaName(r.cand_dtype) + " · " + r.cand_layout,
+          L("未核验原件、色序和语义值域", "Source, color order and semantic range unchecked"),
         ]
       : [
-          "参考  " + r.ref_id + " · " + r.ref_producer.name + " " + r.ref_producer.version,
-          "候选  " + r.cand_id + " · " + r.cand_producer.name + " " + r.cand_producer.version,
+          L("参考  ", "Reference  ") + r.ref_id + " · " + r.ref_producer.name + " " + r.ref_producer.version,
+          L("候选  ", "Candidate  ") + r.cand_id + " · " + r.cand_producer.name + " " + r.cand_producer.version,
           r.policy.policy_id + " · " + dims(policy.target_wh),
         ];
     for (const text of parts) meta.append(dom("span", "", text));
@@ -719,14 +427,18 @@ function handoffJson(data) {
           policy.atol +
           "  ·  rtol " +
           policy.rtol +
-          (quick && r.ref_dtype === "|u1" && r.cand_dtype === "|u1" ? "  ·  uint8 精确比较" : ""),
+          (quick && r.ref_dtype === "|u1" && r.cand_dtype === "|u1" ? L("  ·  uint8 精确比较", "  ·  Exact uint8 comparison") : ""),
       ),
     );
-    if (view.job) meta.append(mono("本次构建 · " + view.job.revision.slice(0, 12) + " · " + view.job.job_id));
+    if (view.job) meta.append(mono(L("本次构建 · ", "Current build · ") + view.job.revision.slice(0, 12) + " · " + view.job.job_id));
     else if (!quick && r.scope === "captured") meta.append(dom("span", "", view.live ?
-      "现场记录 · 未验证本次构建" : "仅核对快照 · 未验证本次构建"));
-    if (!quick && answer) meta.append(dom("span", "", "未核同一端各阶段间的内容连续性"));
-    box.replaceChildren(top);
+      L("现场记录 · 未验证本次构建", "Live capture · Build unverified") : L("仅核对快照 · 未验证本次构建", "Snapshots only · Build unverified")));
+    if (!quick && answer) meta.append(dom("span", "", L("未核同一端各阶段间的内容连续性", "Within-side continuity unchecked")));
+    const glance = dom("section", "glance");
+    glance.id = "glance";
+    glance.setAttribute("aria-label", L("当前模型输入速览", "Selected input overview"));
+    glance.setAttribute("aria-live", "polite");
+    box.replaceChildren(top, glance);
     $("transfer").hidden = !answer;
     $("transfer").replaceChildren();
     box.classList.toggle("batch-view", !!answer);
@@ -734,8 +446,8 @@ function handoffJson(data) {
       const action = div("action-line");
       const gap = priority && gapsIn((view.stageRows || view.answers).get(priority));
       if (gap)
-        action.append(dom("strong", "", "缺证 "), sampleLink(priority, "#" + priority), " ", gap, "。");
-      action.append(priority ? view.review.action.next_step : answer.next_step);
+        action.append(dom("strong", "", L("缺证 ", "Missing evidence ")), sampleLink(priority, "#" + priority), " ", gap, L("。", ". "));
+      action.append(EN ? nextCheck(priority ? r.cases[priority - 1] : c) : priority ? view.review.action.next_step : answer.next_step);
       const skipped = skippedLine();
       if (skipped) action.append(div("skipped-line", skipped));
       const boundary = small(scopeLimit());
@@ -744,19 +456,19 @@ function handoffJson(data) {
       const transfer = reviewPanel(view.review, actions);
       box.append(div("batch-action", div("", action, boundary), actions));
       if (!view.answer3)
-        box.append(div("hint legacy-note", "当前页面仅附 answer/2。缺失的阶段与问题变化未知，请用原始记录重算。"));
+        box.append(div("hint legacy-note", L("当前页面仅附 answer/2。缺失的阶段与问题变化未知，请用原始记录重算。", "Only answer/2 is attached. Recompute the originals to inspect missing stages or issue changes.")));
       $("transfer").append(transfer);
-      const provenance = dom("details", "batch-scope", dom("summary", "", "记录来源、策略与容差"), meta);
+      const provenance = dom("details", "batch-scope", dom("summary", "", L("记录来源、策略与容差", "Sources, policy and tolerances")), meta);
       box.append(provenance);
       $("brief").append(document.querySelector(".handoff"));
     } else {
       if (!quick) {
         const limit = view.job
-          ? "生成时已关联构建。同端连续性、跨阶段传播、模型效果均未核。网页不能放行新构建。"
+          ? L("生成时已关联构建。同端连续性、跨阶段传播、模型效果均未核。网页不能放行新构建。", "Linked to a build at generation. Continuity, propagation and model effects were not checked. Revalidate any new build separately.")
           : scopeLimit();
         box.append(dom("small", "scope-limit", limit));
         if (view.changes)
-          box.append(div("hint legacy-note", "此页仅有样本级变化。逐项变化未知，请用原始记录重算。"));
+          box.append(div("hint legacy-note", L("此页仅有样本级变化。逐项变化未知，请用原始记录重算。", "Sample-level changes only. Recompute the originals for individual issue histories.")));
       }
       if (view.review) box.append(reviewPanel(view.review));
       box.append(meta);
@@ -765,34 +477,34 @@ function handoffJson(data) {
     const overlap = view.agent.summary?.incomplete_with_diff;
     if (overlap)
       box.append(
-        div("overlap", overlap + " 个样本同时缺证且有已确认差异。输入违规计入已确认差异，各项可能重叠。"),
+        div("overlap", overlap + L(" 个样本同时缺证且有已确认差异。输入违规计入已确认差异，各项可能重叠。", " samples lack evidence and have confirmed differences. Counts overlap. Input violations count as confirmed.")),
       );
     if (!quick && r.errors.length)
       box.append(div("warning", r.errors.join(" · ") +
         (view.review?.originals.extra
-          ? "  请核对原件目录额外项及两端记录。即使单例均通过，整批也不能放行。"
-          : "  请核对双方 ID 和样本数量。以下仅列出套件内样本。")));
+          ? L("  请核对原件目录额外项及两端记录。即使单例均通过，整批也不能放行。", "  Check extra original files and both records. A passing sample cannot clear the batch.")
+          : L("  请核对双方 ID 和样本数量。以下仅列出套件内样本。", "  Check IDs and counts on both sides. Only suite members are listed."))));
     if (!quick) box.append(batchAudit(view.agent));
     const focusNumber = view.preview.focus && report.cases?.findIndex(c => c.id === view.preview.focus) + 1;
     if (view.preview.local)
       box.append(
         div(
           "warning",
-          "本地预览已开启，HTML 可能包含原始数据，请勿直接分享。" +
-            (focusNumber > 0 ? "仅预览样本 #" + focusNumber + "。" : "") +
+          L("本地预览已开启，HTML 可能包含原始数据，请勿直接分享。", "Raw local data may be embedded. Keep this HTML private. ") +
+            (focusNumber > 0 ? L("仅预览样本 #", "Preview limited to sample #") + focusNumber + L("。", ". ") : "") +
             (view.preview.omitted
-              ? "完整预览预算 " +
+              ? L("完整预览预算 ", "Full preview budget ") +
                 view.preview.budget / 1048576 +
-                " MiB，优先显示异常输入。另有 " +
+                L(" MiB，优先显示异常输入。另有 ", " MiB. Affected inputs take priority. A further ") +
                 view.preview.omitted +
-                " 处未嵌入整图。"
+                L(" 处未嵌入整图。", " full previews were omitted.")
               : ""),
         ),
       );
     if (!quick && view.explain)
-      box.append(div("hint", answer ? "仅供本地核查 · 试算与明细可能包含实测边带色值。" :
-        "仅限本地核查。即使未嵌入整图，试算和详细交接 JSON 也可能含敏感的实测边带色值。"));
-    $("privacy").textContent = view.preview.local ? "含本地像素" : "离线 · 未嵌整图";
+      box.append(div("hint", answer ? L("仅供本地核查 · 试算与明细可能包含实测边带色值。", "Local only · Trials and details may contain measured border colors.") :
+        L("仅限本地核查。即使未嵌入整图，试算和详细交接 JSON 也可能含敏感的实测边带色值。", "Keep local. Trials and detailed handoff JSON can contain measured border colors even without full images.")));
+    $("privacy").textContent = view.preview.local ? L("含本地像素", "Contains local pixels") : L("离线 · 未嵌整图", "Offline · No full images");
     $("privacy").className = view.preview.local ? "local" : "";
     $("version").textContent = "v" + r.engine_version;
     $("browser").hidden = single;
@@ -801,9 +513,9 @@ function handoffJson(data) {
     history.replaceChildren();
     $("status").querySelectorAll("[data-change]").forEach(el => el.remove());
     if (view.changes) {
-      const summary = div("row", dom("strong", "", view.job ? "构建复验" : "快照复验"));
+      const summary = div("row", dom("strong", "", view.job ? L("构建复验", "Build recheck") : L("快照复验", "Snapshot recheck")));
       if (view.answer2)
-        summary.append(mono(view.answer2.checks.history === "RECOMPUTED" ? "旧候选重算" : "仅旧报告，旧声明未知"));
+        summary.append(mono(view.answer2.checks.history === "RECOMPUTED" ? L("旧候选重算", "Old candidate recomputed") : L("仅旧报告，旧声明未知", "Prior report only, old declarations unknown")));
       for (const key of ["resolved", "persistent", "new", "unverified", "unchanged"]) {
         const n = view.changes.cases.filter((c) => c.change === key).length;
         if (!n) continue;
@@ -823,8 +535,8 @@ function handoffJson(data) {
         } else summary.append(dom("span", "tag " + key, text));
       }
       history.append(summary);
-      const settings = div("small", "候选配置变化  ", mono(view.changes.environment_changes.join("  ·  ") || "无变化"));
-      const hashes = dom("details", "digests", dom("summary", "", "复验关联 · SHA-256"));
+      const settings = div("small", L("候选配置变化  ", "Changed candidate settings  "), mono(view.changes.environment_changes.join("  ·  ") || L("无变化", "No change")));
+      const hashes = dom("details", "digests", dom("summary", "", L("复验关联 · SHA-256", "Linked recheck · SHA-256")));
       if (answer && !view.changes.environment_changes.length) hashes.append(settings);
       else history.append(settings);
       for (const [label, digest] of reportDigests(view.agent)) hashes.append(div("", label, mono(digest)));
@@ -835,22 +547,22 @@ function handoffJson(data) {
     const stage = group.stages.model_input;
     const pixels = stage.over_tolerance_pixels;
     if (pixels == null)
-      return "输入不可数值比较 · " + coverageText[stage.coverage];
-    return "输入超差 " + count(pixels) + " 像素 · " +
-      count(stage.over_tolerance_elements) + " 标量";
+      return L("输入不可数值比较 · ", "Input values unavailable · ") + coverageText[stage.coverage];
+    return L("输入超差 ", "Input over tolerance ") + count(pixels) + L(" 像素 · ", " pixels · ") +
+      count(stage.over_tolerance_elements) + L(" 标量", " scalars");
   }
   function patternShape(group) {
-    const size = shape => shape?.join("×") || "未知";
+    const size = shape => shape?.join("×") || L("未知", "Unknown");
     return keyOrder.filter(k => "ref_shape" in group.stages[k]).map(k => {
       const s = group.stages[k];
-      return k + " SHAPE · 参考 " + size(s.ref_shape) + "，候选 " + size(s.cand_shape);
+      return k + L(" SHAPE · 参考 ", " SHAPE · Reference ") + size(s.ref_shape) + L("，候选 ", ", candidate ") + size(s.cand_shape);
     }).join("；");
   }
   function patternNote(group) {
     const answer = view.answer3, n = group.representative, m = group.stages.model_input;
     const summary = answer.summary, old = answer.previous_sha256;
-    const position = m.first_over_xyc ? coordinate(m.first_over_xyc) : "未记录";
-    const issues = group.gaps.length ? "缺证  " + gapsIn(group) : "";
+    const position = m.first_over_xyc ? coordinate(m.first_over_xyc) : L("未记录", "Unrecorded");
+    const issues = group.gaps.length ? L("缺证  ", "Missing  ") + gapsIn(group) : "";
     const gaps = group.gaps
       .filter(g => keyOrder.includes(g.stage) && ["ref", "cand"].includes(g.side))
       .map(g => "/stages/" + g.stage + "/" + g.side);
@@ -858,24 +570,24 @@ function handoffJson(data) {
       (m.over_tolerance_pixels == null ? "/status" : "/metrics/different_pixels");
     return [
       answer.decision + "  ·  " + answer.status + "  ·  " + modeLabel(answer.mode),
-      "全批 " + summary.total + " 例，通过 " + summary.passed + "，缺证 " + summary.incomplete +
-        "，确认差异 " + summary.confirmed_diff + "，交集 " + summary.incomplete_with_diff + "。",
-      report.errors.length && "批次阻断  " + report.errors.join("、") + "  ·  report.json /errors",
-      "同组 " + group.count + " 例，代表 #" + n + "  ·  " + group.status + "  ·  " + patternMetric(group),
+      L("全批 ", "Batch ") + summary.total + L(" 例，通过 ", " samples, passed ") + summary.passed + L("，缺证 ", ", incomplete ") + summary.incomplete +
+        L("，确认差异 ", ", confirmed ") + summary.confirmed_diff + L("，交集 ", ", overlap ") + summary.incomplete_with_diff + L("。", ". "),
+      report.errors.length && L("批次阻断  ", "Batch blocked  ") + report.errors.join(L("、", ", ")) + "  ·  report.json /errors",
+      L("同组 ", "Group of ") + group.count + L(" 例，代表 #", " cases, example #") + n + "  ·  " + group.status + "  ·  " + patternMetric(group),
       patternShape(group),
-      patternShape(group) && "物理形状  report.json /cases/" + (n - 1) + "/stages 各阶段的 ref_shape 与 cand_shape",
-      issues, "输入首超差  " + position + "（零基 [x,y,c]）",
-      "仅表示所核观测相同，不能推出相同分布或根因。", scopeLimit(), historyLabel[answer.checks.history],
+      patternShape(group) && L("物理形状  report.json /cases/", "Physical shapes  report.json /cases/") + (n - 1) + L("/stages 各阶段的 ref_shape 与 cand_shape", "/stages ref_shape and cand_shape for each stage"),
+      issues, L("输入首超差  ", "First input over tolerance  ") + position + L("（零基 [x,y,c]）", " (zero-based [x,y,c])"),
+      L("仅表示所核观测相同，不能推出相同分布或根因。", "Shared observations do not establish identical distributions or a common root cause."), scopeLimit(), historyLabel[answer.checks.history],
       "report.json  " + pointer, "SHA-256  " + answer.report_sha256,
-      "evidence.json  按 sample=" + n + " 查 /current/model_input/first_over_xyc",
+      L("evidence.json  按 sample=", "evidence.json  sample=") + n + L(" 查 /current/model_input/first_over_xyc", " see /current/model_input/first_over_xyc"),
       "SHA-256  " + answer.evidence_sha256,
-      "attachments.json  按 sample=" + n + " 查 " + (gaps.join("、") || "/stages"),
+      L("attachments.json  按 sample=", "attachments.json  sample=") + n + L(" 查 ", " see ") + (gaps.join(L("、", ", ")) || "/stages"),
       "SHA-256  " + view.agent.attachments_sha256,
       old && "previous.json  SHA-256  " + old,
-      old && "changes.json  按 report.json /cases/" + (n - 1) + "/id 匹配，查 /change",
+      old && L("changes.json  按 report.json /cases/", "changes.json  by report.json /cases/") + (n - 1) + L("/id 匹配，查 /change", "/id, see /change"),
       old && "SHA-256  " + view.agent.changes_sha256,
       "review.json  SHA-256  " + answer.review_sha256,
-      "从结果目录用可信同版程序查证。索引摘要请向独立来源核实。",
+      L("从结果目录用可信同版程序查证。索引摘要请向独立来源核实。", "Verify the output directory with a trusted matching version. Check the index digest independently."),
       "pixelaudit inspect . --summary --sample " + n + " --expect " + answer.review_sha256 +
         (old ? " --previous previous.json" : ""),
     ].filter(Boolean).join("\n");
@@ -888,26 +600,26 @@ function handoffJson(data) {
     const area = div("pattern-list"), pages = div("pattern-pages");
     const label = dom("span", "pattern-offset");
     label.setAttribute("aria-live", "polite");
-    const reveal = btn("显示本地 ID", () => {
+    const reveal = btn(L("显示本地 ID", "Show local IDs"), () => {
       const visible = !view.showIds;
       const id = selected?.id;
       view.showIds = visible;
-      reveal.textContent = visible ? "隐藏本地 ID" : "显示本地 ID";
+      reveal.textContent = visible ? L("隐藏本地 ID", "Hide local IDs") : L("显示本地 ID", "Show local IDs");
       reveal.setAttribute("aria-pressed", String(visible));
       filter(id, active);
     });
     reveal.setAttribute("aria-pressed", "false");
     if (records.length === 1) {
-      host.append(div("pattern-single", small("默认隐藏样本 ID，原始文件仍含敏感资料。"), reveal));
+      host.append(div("pattern-single", small(L("默认隐藏样本 ID，原始文件仍含敏感资料。", "IDs are hidden by default. Raw files still contain sensitive details.")), reveal));
       return;
     }
-    const title = dom("h2", "", "批次分组", small(view.groups.length + " 组  /  " + records.length + " 例"));
+    const title = dom("h2", "", L("批次分组", "Batch groups"), small(view.groups.length + L(" 组  /  ", " groups  /  ") + records.length + L(" 例", "")));
     host.append(div("pattern-top", title, reveal),
-      dom("p", "pattern-limit", "每例只入一组。组内观测相同，不能据此推断分布或根因相同。"),
+      dom("p", "pattern-limit", L("每例只入一组。组内观测相同，不能据此推断分布或根因相同。", "Each sample is in one group. Matching observations cannot establish a common distribution or cause.")),
       area, pages);
     let start = 0;
-    const back = btn("上一页", () => fill(start - 4));
-    const next = btn("下一页", () => fill(start + 4));
+    const back = btn(L("上一页", "Previous page"), () => fill(start - 4));
+    const next = btn(L("下一页", "Next page"), () => fill(start + 4));
     pages.hidden = view.groups.length <= 4;
     pages.append(label, back, next);
     function fill(at) {
@@ -916,32 +628,32 @@ function handoffJson(data) {
       area.replaceChildren();
       for (const g of list.slice(at, at + 4)) {
         const n = g.representative, m = g.stages.model_input;
-        const heading = div("pattern-lead", badge(g.status), dom("strong", "", count(g.count) + " 例"));
+        const heading = div("pattern-lead", badge(g.status), dom("strong", "", count(g.count) + L(" 例", "")));
         const summary = dom("strong", "pattern-stat", patternMetric(g));
         const reason = g.gaps.length ? gapsIn(g) :
-          g.first_diff ? "首差在" + stageName[g.first_diff] : "本组未确认差异";
-        const first = m.first_over_xyc ? " · 输入首超差 " + coordinate(m.first_over_xyc) : "";
+          g.first_diff ? L("首差在", "First conflict at ") + stageName[g.first_diff] : L("本组未确认差异", "No confirmed difference in this group");
+        const first = m.first_over_xyc ? L(" · 输入首超差 ", " · First input breach ") + coordinate(m.first_over_xyc) : "";
         const proof = div("pattern-facts", summary, small(reason + first));
         const shape = patternShape(g);
         if (shape) proof.append(small(shape));
-        const viewMember = sampleLink(n, "查看 #" + n);
-        const copy = btn("复制依据", () => previewCopy(
-          "分组依据", "先看全批结论，再核对代表样本。坐标从零开始。", patternNote(g),
+        const viewMember = sampleLink(n, L("查看 #", "View #") + n);
+        const copy = btn(L("复制依据", "Copy evidence"), () => previewCopy(
+          L("分组依据", "Group evidence"), L("先看全批结论，再核对代表样本。坐标从零开始。", "Read the batch verdict before reviewing this example. Coordinates are zero-based."), patternNote(g),
         ));
         copy.setAttribute("aria-haspopup", "dialog");
-        copy.setAttribute("aria-label", "复制代表 #" + n + " 的分组依据");
+        copy.setAttribute("aria-label", L("复制代表 #", "Copy group evidence for #") + n + L(" 的分组依据", ""));
         const row = div("pattern-row", heading, proof, div("pattern-actions", viewMember, copy));
         row.dataset.representative = n;
         if (g.count > 1) {
-          const menu = dom("details", "pattern-members", dom("summary", "", "组内序号"));
+          const menu = dom("details", "pattern-members", dom("summary", "", L("组内序号", "Group members")));
           const picker = dom("select");
-          picker.setAttribute("aria-label", "选择组内原报告序号");
+          picker.setAttribute("aria-label", L("选择组内原报告序号", "Choose original report number"));
           menu.ontoggle = () => {
             if (!menu.open || picker.options.length) return;
             for (const [left, right] of g.members)
               for (let i = left; i <= right; ++i) picker.add(new Option("#" + i, String(i)));
           };
-          const jump = btn("查看所选", () => {
+          const jump = btn(L("查看所选", "View selected"), () => {
             if (picker.value) {
               $("status").value = "";
               $("query").value = "#" + picker.value;
@@ -957,7 +669,7 @@ function handoffJson(data) {
       }
       back.disabled = start === 0;
       next.disabled = start + 4 >= list.length;
-      label.textContent = "显示第 " + (start + 1) + "–" + Math.min(start + 4, list.length) + " 组，共 " + list.length + " 组";
+      label.textContent = L("显示第 ", "Showing ") + (start + 1) + "–" + Math.min(start + 4, list.length) + L(" 组，共 ", " of ") + list.length + L(" 组", " groups");
     }
     fill(0);
   }
@@ -989,7 +701,7 @@ function handoffJson(data) {
     view.showIds = !view.groups;
     patterns();
     evidence();
-    const priority = view.review?.action.sample;
+    const priority = view.review?.action.sample ?? (report.status === "PASS" && !quick && report.cases.length ? 1 : null);
     const marked = view.answers?.has(+anchor.sample) ? report.cases[anchor.sample - 1].id : anchor.id;
     filter(marked || view.preview.focus || (priority ? report.cases[priority - 1].id : null), anchor.stage);
   }
@@ -1006,6 +718,7 @@ function handoffJson(data) {
       $("sample"),
       filtered.map((c) => [c.id, "#" + sampleOf(c) + " · " + (view.showIds ? c.id + " · " : "") + caseLabel(c)]),
     );
+    $("glance").hidden = !filtered.length;
     $("detail").hidden = !filtered.length;
     $("empty").hidden = !!filtered.length;
     if (filtered.length) {
@@ -1029,14 +742,14 @@ function handoffJson(data) {
     const sample = sampleOf(c);
     $("caseid").replaceChildren(
       ...(quick
-        ? [dom("strong", "", "检查范围"), view.agent.scope_note]
-        : [small("样本 #" + sample), ...(view.showIds ? [mono(c.id)] : []), badge(c.status)]),
+        ? [dom("strong", "", L("检查范围", "Scope")), EN ? arrayBoundary : view.agent.scope_note]
+        : [small(L("样本 #", "Sample #") + sample), ...(view.showIds ? [mono(c.id)] : []), badge(c.status)]),
     );
     const change = changeFor(c);
     const prior = view.answers?.get(sample)?.previous?.status ||
       (change === "resolved" || change === "persistent" ? "DIFF" : change === "unverified" ? null : "PASS");
     $("casechange").replaceChildren(
-      ...(change ? [small((prior || "历史") + " → " + c.status), badge(change)] : []),
+      ...(change ? [small((prior || L("历史", "History")) + " → " + c.status), badge(change)] : []),
     );
     const source = $("source-check");
     source.hidden = !view.review;
@@ -1044,6 +757,7 @@ function handoffJson(data) {
       source.textContent = sourceLine(c);
       source.className = originalOf(c)?.reason ? "source-failed" : "";
     }
+    updateGlance(c, sample);
     brief(c, sample);
     comparison(sample);
     $("steps").hidden = quick;
@@ -1060,9 +774,9 @@ function handoffJson(data) {
             badge(d.status),
           ),
           small(key + (stageRow(c) ?
-            (key === stageRow(c).current.first_numeric ? " · 首次数值超差" : "") +
-            (key === stageRow(c).current.first_contract ? " · 首次规范冲突" : "") :
-            key === c.first_diff ? "  ·  首差" : "")),
+            (key === stageRow(c).current.first_numeric ? L(" · 首次数值超差", " · First numeric breach") : "") +
+            (key === stageRow(c).current.first_contract ? L(" · 首次规范冲突", " · First rule conflict") : "") :
+            key === c.first_diff ? L("  ·  首差", "  ·  First conflict") : "")),
         );
         $("steps").append(b);
       });
@@ -1071,130 +785,130 @@ function handoffJson(data) {
     );
   }
   const issueLabels = {
-    MISSING: "缺少证据",
-    SOURCE_MISMATCH: "原件不符",
-    ORIGINAL_INVALID: "原件核验失败",
-    CASE_SET: "样本缺失",
-    VALUE: "数值超差",
-    ABI: "接口约定违规",
-    SHAPE: "形状不符",
-    RANGE: "超出值域",
-    NONFINITE: "含非有限值",
-    GEOMETRY: "几何约定违规",
-    GEOMETRY_INVALID: "几何记录冲突",
-    HASH: "摘要不符",
-    SCHEMA: "格式无效",
-    IO: "读取失败",
-    LIMIT: "超限",
-    UNSAFE_PATH: "路径无效",
-    NOT_DECLARED: "未声明",
-    GEOMETRY_MISSING: "缺实测几何",
-    NOT_RECORDED: "未记录",
-    NOT_CHECKED: "未核",
-    EVIDENCE_GAP: "缺证",
-    SHAPE_MISMATCH: "形状不同",
-    PHYSICAL_ABI_MISMATCH: "物理布局或类型不符",
-    REPORT_ONLY: "旧报告未记录声明",
-    NOT_COMPARABLE: "不可比",
-    SKIPPED: "跳过",
-    NO_RECORD: "缺少记录",
-    NO_AUDIT: "缺少核验结果",
+    MISSING: L("缺少证据", "Missing evidence"),
+    SOURCE_MISMATCH: L("原件不符", "Source mismatch"),
+    ORIGINAL_INVALID: L("原件核验失败", "Original verification failed"),
+    CASE_SET: L("样本缺失", "Missing sample"),
+    VALUE: L("数值超差", "Over tolerance"),
+    ABI: L("接口约定违规", "Interface violation"),
+    SHAPE: L("形状不符", "Shape mismatch"),
+    RANGE: L("超出值域", "Out of range"),
+    NONFINITE: L("含非有限值", "Nonfinite values"),
+    GEOMETRY: L("几何约定违规", "Geometry violation"),
+    GEOMETRY_INVALID: L("几何记录冲突", "Conflicting geometry"),
+    HASH: L("摘要不符", "Digest mismatch"),
+    SCHEMA: L("格式无效", "Invalid format"),
+    IO: L("读取失败", "Read failed"),
+    LIMIT: L("超限", "Limit exceeded"),
+    UNSAFE_PATH: L("路径无效", "Invalid path"),
+    NOT_DECLARED: L("未声明", "Undeclared"),
+    GEOMETRY_MISSING: L("缺实测几何", "No measured geometry"),
+    NOT_RECORDED: L("未记录", "Unrecorded"),
+    NOT_CHECKED: L("未核", "Unchecked"),
+    EVIDENCE_GAP: L("缺证", "Missing evidence"),
+    SHAPE_MISMATCH: L("形状不同", "Different shapes"),
+    PHYSICAL_ABI_MISMATCH: L("物理布局或类型不符", "Different physical layouts or types"),
+    REPORT_ONLY: L("旧报告未记录声明", "Declarations absent from prior report"),
+    NOT_COMPARABLE: L("不可比", "Incomparable"),
+    SKIPPED: L("跳过", "Skipped"),
+    NO_RECORD: L("缺少记录", "Missing record"),
+    NO_AUDIT: L("缺少核验结果", "No audit result"),
   };
-  const sides = { ref: "参考", cand: "候选", pair: "两端" };
+  const sides = { ref: L("参考", "Reference"), cand: L("候选", "Candidate"), pair: L("两端", "Both") };
   const reason = (code) => issueLabels[code] || code;
   const historyLabel = {
-    RECOMPUTED: "生成时已重算旧候选。两轮均读取了记录，声明不证明运行时做过相应转换。",
-    REPORT_ONLY: "仅引用同版旧报告。旧通道、布局、类型与非零数未知，无法从接口违规码还原具体字段。",
-    NONE: "本次比较没有历史基线。",
+    RECOMPUTED: L("生成时已重算旧候选。两轮均读取了记录，声明不证明运行时做过相应转换。", "Prior candidate recomputed at generation. Both records were read. Declarations cannot prove that a transform ran."),
+    REPORT_ONLY: L("仅引用同版旧报告。旧通道、布局、类型与非零数未知，无法从接口违规码还原具体字段。", "Same-version prior report only. Old channels, layout, type and nonzero counts are unknown. An ABI code cannot identify which field was responsible."),
+    NONE: L("本次比较没有历史基线。", "This comparison has no prior baseline."),
   };
-  const fields = { channels: "通道", layout: "布局", dtype: "类型", shape: "形状" };
+  const fields = { channels: L("通道", "Channels"), layout: L("布局", "Layout"), dtype: L("类型", "Type"), shape: L("形状", "Shape") };
   const known = (v) =>
     Array.isArray(v) ? coordinate(v) :
-      v == null || v === "UNKNOWN" ? "未知" : v === "NOT_DECLARED" ? "未声明" : String(v);
+      v == null || v === "UNKNOWN" ? L("未知", "Unknown") : v === "NOT_DECLARED" ? L("未声明", "Undeclared") : String(v);
   const gapsIn = (row) =>
-    row.gaps.map(g => (sides[g.side] || g.side) + " " + g.stage + " · " + reason(g.reason)).join("，");
+    row.gaps.map(g => (sides[g.side] || g.side) + " " + g.stage + " · " + reason(g.reason)).join(L("，", ", "));
   const scopeLimit = () =>
-    (report.scope === "synthetic" ? "合成记录，仅限演示" : view.live ? "生成时现场采集" : "生成时核对记录") +
-    "。同端连续性、跨阶段传播、模型效果均未核。网页未重读实物，未验证部署构建。";
+    (report.scope === "synthetic" ? L("合成记录，仅限演示", "Synthetic data for demonstration only") : view.live ? L("生成时现场采集", "Captured at generation") : L("生成时核对记录", "Records checked at generation")) +
+    L("。同端连续性、跨阶段传播、模型效果均未核。网页未重读实物，未验证部署构建。", ". Continuity, propagation and model effects unchecked. This page does not re-read files or verify a deployed build.");
   function skippedLine() {
     const a = view.answer3;
     if (!a) return "";
     return keyOrder.filter(k => a.skipped[k] > 0).map(k =>
-      stageName[k] + " " + k + " · 整批可比 " + a.comparable[k] + " · 跳过 " + a.skipped[k]).join("，");
+      stageName[k] + " " + k + L(" · 整批可比 ", " · Batch comparable ") + a.comparable[k] + L(" · 跳过 ", " · Skipped ") + a.skipped[k]).join(L("，", ", "));
   }
   const coverageText = {
-    REQUIRED_CHECKED: "必需已核", REQUIRED_MISSING: "必需缺失", OPTIONAL_CHECKED: "可选已核",
-    OPTIONAL_MISSING: "可选缺失", OPTIONAL_SKIPPED: "可选跳过", OUT_OF_SCOPE: "范围外",
+    REQUIRED_CHECKED: L("必需已核", "Required, checked"), REQUIRED_MISSING: L("必需缺失", "Required, missing"), OPTIONAL_CHECKED: L("可选已核", "Optional, checked"),
+    OPTIONAL_MISSING: L("可选缺失", "Optional, missing"), OPTIONAL_SKIPPED: L("可选跳过", "Optional, skipped"), OUT_OF_SCOPE: L("范围外", "Out of scope"),
   };
-  const semanticsText = { COMPARABLE: "语义可比", NOT_COMPARABLE: "语义不可比", UNKNOWN: "语义未知" };
-  const ruleText = { COMPLIANT: "符合", CONFLICT: "冲突", UNKNOWN: "未知", NOT_APPLICABLE: "不适用" };
+  const semanticsText = { COMPARABLE: L("语义可比", "Semantics comparable"), NOT_COMPARABLE: L("语义不可比", "Semantics incomparable"), UNKNOWN: L("语义未知", "Semantics unknown") };
+  const ruleText = { COMPLIANT: L("符合", "Compliant"), CONFLICT: L("冲突", "Conflict"), UNKNOWN: L("未知", "Unknown"), NOT_APPLICABLE: L("不适用", "Not applicable") };
   const changeText = {
-    OBSERVED: "本次观察到", NEW: "新出现", PERSISTENT: "仍观察到",
-    NO_LONGER_OBSERVED: "未再观察到", UNVERIFIED: "不可核验",
+    OBSERVED: L("本次观察到", "Observed"), NEW: L("新出现", "New"), PERSISTENT: L("仍观察到", "Still observed"),
+    NO_LONGER_OBSERVED: L("未再观察到", "No longer observed"), UNVERIFIED: L("不可核验", "Unverified"),
   };
-  const firstStage = k => stageName[k] || "未观察到";
+  const firstStage = k => stageName[k] || L("未观察到", "Not observed");
   const relation = m => ({
-    EQUAL: "逐值相等", WITHIN_TOLERANCE: "非零但在容差内", OVER_TOLERANCE: "超差",
-    UNAVAILABLE: "不可计算" + (m.reason ? " · " + reason(m.reason) : ""),
+    EQUAL: L("逐值相等", "Exactly equal"), WITHIN_TOLERANCE: L("非零但在容差内", "Different, within tolerance"), OVER_TOLERANCE: L("超差", "Over tolerance"),
+    UNAVAILABLE: L("不可计算", "Unavailable") + (m.reason ? " · " + reason(m.reason) : ""),
   })[m.relation];
   const issueName = i => [stageName[i.stage], sides[i.side], i.code,
     i.field ? fields[i.field] : reason(i.code)].join(" · ");
   const issueText = i => issueName(i) + " · " + changeText[i.change];
-  const issueLimit = "同码不证明根因相同，旧项未再观察到不证明修复有效。";
+  const issueLimit = L("同码不证明根因相同，旧项未再观察到不证明修复有效。", "The same code cannot prove a common cause. A missing prior issue alone cannot demonstrate a fix.");
   const sideRule = (stage, side) => {
     const r = stage.rules[side], codes = stage[side + "_codes"];
     return [ruleText[r.status], ...codes, r.reason && reason(r.reason)].filter(Boolean).join(" · ");
   };
   function metricText(m, key) {
     if (m[key] != null) return known(m[key]);
-    if (key === "nonzero_elements" && m.nonzero_reason) return "未知 · " + reason(m.nonzero_reason);
-    if (key === "first_over_xyc" && m.first_over_reason) return "未知 · " + reason(m.first_over_reason);
-    if (m.nonzero_reason === "NOT_RECORDED" && key === "first_over_xyc") return "未记录";
+    if (key === "nonzero_elements" && m.nonzero_reason) return L("未知 · ", "Unknown · ") + reason(m.nonzero_reason);
+    if (key === "first_over_xyc" && m.first_over_reason) return L("未知 · ", "Unknown · ") + reason(m.first_over_reason);
+    if (m.nonzero_reason === "NOT_RECORDED" && key === "first_over_xyc") return L("未记录", "Unrecorded");
     if (m.max_abs != null && key.endsWith("_xyc")) return "—";
-    return "未知";
+    return L("未知", "Unknown");
   }
   function evidenceRows(row, contracts) {
     const rows = [];
     const pair = (name, read) => rows.push([name, ...(row.previous ? [read(row.previous)] : []), read(row.current)]);
     const input = r => view.answer3 ? r.stages.model_input.numeric : r.model_input;
-    pair("样本判定", r => r.status);
+    pair(L("样本判定", "Sample verdict"), r => r.status);
     if (view.answer3) {
-      pair("首次数值超差", r => firstStage(r.first_numeric));
-      pair("首次规范冲突", r => firstStage(r.first_contract));
-    } else pair("最早确认差异", r => stageName[r.first_diff] || (r.status === "PASS" ? "未见差异" : "未确认"));
-    pair("最终输入", r => r.final_input);
+      pair(L("首次数值超差", "First numeric breach"), r => firstStage(r.first_numeric));
+      pair(L("首次规范冲突", "First rule conflict"), r => firstStage(r.first_contract));
+    } else pair(L("最早确认差异", "First confirmed difference"), r => stageName[r.first_diff] || (r.status === "PASS" ? L("未见差异", "None seen") : L("未确认", "Unconfirmed")));
+    pair(L("最终输入", "Final input"), r => r.final_input);
     if (view.answer3) {
-      pair("输入原位数值", r => relation(input(r)) + " · " + semanticsText[r.stages.model_input.semantics]);
+      pair(L("输入原位数值", "Raw input comparison"), r => relation(input(r)) + " · " + semanticsText[r.stages.model_input.semantics]);
       for (const side of ["ref", "cand"])
-        pair("输入规范 · " + sides[side], r => sideRule(r.stages.model_input, side));
+        pair(L("输入规范 · ", "Input rules · ") + sides[side], r => sideRule(r.stages.model_input, side));
     }
     for (const d of contracts) {
       const caption = stageName[d.stage] + " · " + sides[d.side] + (fields[d.field] || d.field);
-      const source = d.field !== "shape" ? "约定" :
-        { decoded: "套件", resized: "本次端侧自报", letterbox: "策略", model_input: "策略" }[d.stage];
-      rows.push([caption + "声明（" + source + " " + known(d.expected) + "）",
+      const source = d.field !== "shape" ? L("约定", "Rule") :
+        { decoded: L("套件", "Suite"), resized: L("本次端侧自报", "Self-reported this run "), letterbox: L("策略", "Policy"), model_input: L("策略", "Policy") }[d.stage];
+      rows.push([caption + L("声明（", "Declared (") + source + " " + known(d.expected) + L("）", ")"),
         ...(row.previous ? [known(d.previous)] : []), known(d.current)]);
       if (d.field === "shape")
-        rows.push([caption + "实测", ...(row.previous ? [known(d.measured_previous)] : []), known(d.measured_current)]);
+        rows.push([caption + L("实测", "Measured"), ...(row.previous ? [known(d.measured_previous)] : []), known(d.measured_current)]);
     }
-    pair("输入非零 / 超差元素", r =>
+    pair(L("输入非零 / 超差元素", "Nonzero / over tolerance"), r =>
       metricText(input(r), "nonzero_elements") + " / " + metricText(input(r), "over_tolerance_elements"));
-    pair("输入超差像素", r => metricText(input(r), "over_tolerance_pixels"));
-    pair("首次超差位置", r => metricText(input(r), "first_over_xyc"));
-    pair("最大绝对差", r => metricText(input(r), "max_abs"));
-    pair("峰值位置", r => metricText(input(r), "max_at_xyc"));
+    pair(L("输入超差像素", "Input pixels over tolerance"), r => metricText(input(r), "over_tolerance_pixels"));
+    pair(L("首次超差位置", "First over tolerance"), r => metricText(input(r), "first_over_xyc"));
+    pair(L("最大绝对差", "Max absolute error"), r => metricText(input(r), "max_abs"));
+    pair(L("峰值位置", "Peak location"), r => metricText(input(r), "max_at_xyc"));
     return rows;
   }
   function selectedNote(row, rows) {
     const a = view.answer3 || view.answer2;
-    const prefix = row.previous ? "上次 → 本次" : "本次";
+    const prefix = row.previous ? L("上次 → 本次", "Previous → Current") : L("本次", "Current");
     const lines = [
-      "PixelAudit · 整批 " + a.decision + " · " + a.status + " · 退出 " + a.exit_code,
+      L("PixelAudit · 整批 ", "PixelAudit · Batch ") + a.decision + " · " + a.status + L(" · 退出 ", " · Exit ") + a.exit_code,
       "#" + row.sample + (row.change ? " " + statusLabel(row.change) : "") + " · " + prefix,
       historyLabel[a.checks.history],
       ...rows.map(([label, ...numbers]) => label + "  " + numbers.join(" → ")),
     ];
-    if (row.gaps.length) lines.push("本次缺证  " + gapsIn(row));
+    if (row.gaps.length) lines.push(L("本次缺证  ", "Evidence gaps  ") + gapsIn(row));
     if (view.answer3) {
       lines.push(...row.issues.map(issueText), ...stageLines(row.current));
       const skipped = skippedLine();
@@ -1202,11 +916,11 @@ function handoffJson(data) {
       if (row.previous) lines.push(issueLimit);
     }
     lines.push(
-      "容差  atol=" + a.atol + " · rtol=" + a.rtol + "。坐标 [x,y,c] 从 0 起。",
-      "下一步  " + sampleStep(row.sample),
+      L("容差  atol=", "Tolerances  atol=") + a.atol + " · rtol=" + a.rtol + L("。坐标 [x,y,c] 从 0 起。", ". Zero-based [x,y,c]."),
+      L("下一步  ", "Next  ") + sampleStep(row.sample),
       scopeLimit(),
-      "report.json  /cases/" + (row.sample - 1) + "  ·  evidence.json 与 attachments.json 按 sample=" + row.sample + " 定位",
-      "review.json SHA-256  " + a.review_sha256 + "（请另向可信来源核对）",
+      "report.json  /cases/" + (row.sample - 1) + L("  ·  evidence.json 与 attachments.json 按 sample=", "  ·  evidence.json and attachments.json at sample=") + row.sample + L(" 定位", ""),
+      "review.json SHA-256  " + a.review_sha256 + L("（请另向可信来源核对）", " · Check against an independent trusted source"),
     );
     return lines.join("\n");
   }
@@ -1214,7 +928,7 @@ function handoffJson(data) {
   // arrow navigation also work when the report contains 1,000 samples.
   function caseNavigator() {
     if (records.length < 2) return null;
-    const heading = dom("h2", "", "报告原序号", small("↑ ↓ 切换"));
+    const heading = dom("h2", "", L("报告原序号", "Original report #"), small(L("↑ ↓ 切换", "↑ ↓ Navigate")));
     const nav = div("case-nav");
     const rows = [...filtered].sort((a,b) => sampleOf(a) - sampleOf(b));
     for (const item of rows) {
@@ -1239,29 +953,29 @@ function handoffJson(data) {
     return div("case-list", heading, nav);
   }
   function stageNumbers(m) {
-    if (m.relation === "UNAVAILABLE") return "数值指标未知";
-    const parts = ["最大差 " + known(m.max_abs) + (m.max_at_xyc ? " @ " + coordinate(m.max_at_xyc) : ""),
-      "非零 " + metricText(m, "nonzero_elements"), "超差 " + known(m.over_tolerance_elements) +
-      " 元素 / " + known(m.over_tolerance_pixels) + " 像素"];
-    if (m.first_over_xyc || m.first_over_reason) parts.push("首个超差 " + metricText(m, "first_over_xyc"));
+    if (m.relation === "UNAVAILABLE") return L("数值指标未知", "Metrics unknown");
+    const parts = [L("最大差 ", "Peak ") + known(m.max_abs) + (m.max_at_xyc ? " @ " + coordinate(m.max_at_xyc) : ""),
+      L("非零 ", "Nonzero ") + metricText(m, "nonzero_elements"), L("超差 ", "Over ") + known(m.over_tolerance_elements) +
+      L(" 元素 / ", " elements / ") + known(m.over_tolerance_pixels) + L(" 像素", " pixels")];
+    if (m.first_over_xyc || m.first_over_reason) parts.push(L("首个超差 ", "First over ") + metricText(m, "first_over_xyc"));
     return parts.join(" · ");
   }
   function validArea(g) {
-    if (!g?.valid_xyxy_exclusive) return "未知";
+    if (!g?.valid_xyxy_exclusive) return L("未知", "Unknown");
     const [x, y, x2, y2] = g.valid_xyxy_exclusive;
     return "x [" + x + ", " + x2 + ")  y [" + y + ", " + y2 + ")";
   }
   function geometryLines(round) {
     const geo = round.geometry;
     if (geo.relation === "NOT_APPLICABLE") return [];
-    const relation = { AGREE: "一致", CONFLICT: "冲突", UNKNOWN: "未知" }[geo.relation];
+    const relation = { AGREE: L("一致", "Match"), CONFLICT: L("冲突", "Conflict"), UNKNOWN: L("未知", "Unknown") }[geo.relation];
     const target = round.stages.letterbox.rules.expected.wh;
-    const lines = ["策略目标 " + dims(target) + " px · 双侧几何" + relation];
+    const lines = [L("策略目标 ", "Policy target ") + dims(target) + L(" px · 双侧几何", " px · Geometry") + relation];
     for (const side of ["ref", "cand"]) {
       const g = geo[side];
-      const origin = g?.origin === "DERIVED" ? "推导" : g?.evidence === "synthetic" ? "自报（合成）" : "自报";
-      lines.push(sides[side] + (g ? origin + "  " + dims(g.resized_wh) + " · 左上右下 " +
-        coordinate(g.pad_ltrb) + " · 有效区域 " + validArea(g) : "几何未知"));
+      const origin = g?.origin === "DERIVED" ? L("推导", "Derived") : g?.evidence === "synthetic" ? L("自报（合成）", "Self-reported (synthetic)") : L("自报", "Self-reported");
+      lines.push(sides[side] + L("", " ") + (g ? origin + "  " + dims(g.resized_wh) + L(" · 左上右下 ", " · Left top right bottom ") +
+        coordinate(g.pad_ltrb) + L(" · 有效区域 ", " · Valid area ") + validArea(g) : L("几何未知", "Geometry unknown")));
     }
     return lines;
   }
@@ -1269,15 +983,15 @@ function handoffJson(data) {
     return [...keyOrder.map(k => {
       const s = round.stages[k];
       return [k, s.status, coverageText[s.coverage], relation(s.numeric), semanticsText[s.semantics],
-        stageNumbers(s.numeric), "参考 " + sideRule(s, "ref"), "候选 " + sideRule(s, "cand")].join(" · ");
+        stageNumbers(s.numeric), L("参考 ", "Reference ") + sideRule(s, "ref"), L("候选 ", "Candidate ") + sideRule(s, "cand")].join(" · ");
     }), ...geometryLines(round)];
   }
   function stagePanel(round, previous = false) {
     const box = div("stage-panel");
     const a = previous ? view.answer3.baseline : view.answer3;
     const origin = previous ? "previous.json" : "report.json";
-    box.append(div("stage-caption", dom("h3", "", previous ? "上次阶段核对" : "本次阶段核对"),
-      small("展开查看规范与声明 · " + origin)));
+    box.append(div("stage-caption", dom("h3", "", previous ? L("上次阶段核对", "Previous stage checks") : L("本次阶段核对", "Current stage checks")),
+      small(L("展开查看规范与声明 · ", "Rules and declarations · ") + origin)));
     for (const k of keyOrder) {
       const s = round.stages[k], m = s.numeric, expected = s.rules.expected;
       const headline = dom("summary", "",
@@ -1285,35 +999,35 @@ function handoffJson(data) {
           div("", dom("strong", "", stageName[k]), small(coverageText[s.coverage])),
           div("", dom("strong", "relation " + m.relation, relation(m)), small(semanticsText[s.semantics])),
           div("stage-numbers", stageNumbers(m),
-            ...(s.coverage === "OPTIONAL_SKIPPED" ? [small("整批可比 " + a.comparable[k] +
-              " · 跳过 " + a.skipped[k])] : []))));
+            ...(s.coverage === "OPTIONAL_SKIPPED" ? [small(L("整批可比 ", "Batch comparable ") + a.comparable[k] +
+              L(" · 跳过 ", " · Skipped ") + a.skipped[k])] : []))));
       const detail = dom("details", "stage-record " + s.status, headline);
       detail.dataset.key = k;
-      const source = { SUITE: "套件原图", POLICY: "策略目标", NOT_APPLICABLE: "无外部尺寸约定" };
+      const source = { SUITE: L("套件原图", "Original in suite"), POLICY: L("策略目标", "Policy target"), NOT_APPLICABLE: L("无外部尺寸约定", "No external size rule") };
       const requirement = [rgbaName(expected.dtype), expected.layout, expected.channels,
         source[expected.wh_source] + (expected.wh ? " " + dims(expected.wh) : ""),
-        expected.value_range && "值域 " + coordinate(expected.value_range)].filter(Boolean);
+        expected.value_range && L("值域 ", "Range ") + coordinate(expected.value_range)].filter(Boolean);
       detail.append(div("rule-line", dom("strong", "", k + " · " + s.status + "  "), requirement.join(" · ")));
       for (const side of ["ref", "cand"]) {
         const r = s.rules[side], d = r.declared;
-        const meta = d ? [rgbaName(d.dtype), d.layout, d.channels, coordinate(d.shape)].join(" · ") : "未知";
-        const fieldsLine = Object.entries({...fields, range: "值域", geometry: "几何"})
+        const meta = d ? [rgbaName(d.dtype), d.layout, d.channels, coordinate(d.shape)].join(" · ") : L("未知", "Unknown");
+        const fieldsLine = Object.entries({...fields, range: L("值域", "Range"), geometry: L("几何", "Geometry")})
           .map(([field, label]) => dom("span", r[field], label + ruleText[r[field]]));
         detail.append(div("rule-line", dom("strong", "", sides[side] + "  " + sideRule(s, side)),
-          " · 声明 " + meta, div("rule-fields", ...fieldsLine)));
+          L(" · 声明 ", " · Declared ") + meta, div("rule-fields", ...fieldsLine)));
       }
-      const sources = { SCAN: "扫描", ZERO_MAXIMUM: "由零峰值确定" };
-      detail.append(small("整批 " + k + " 可比 " + a.comparable[k] + " · 跳过 " + a.skipped[k] +
-        (m.nonzero_source ? " · 非零数来源为" + sources[m.nonzero_source] : "")));
+      const sources = { SCAN: L("扫描", "Scan"), ZERO_MAXIMUM: L("由零峰值确定", "Derived from zero peak") };
+      detail.append(small(L("整批 ", "Batch ") + k + L(" 可比 ", " comparable ") + a.comparable[k] + L(" · 跳过 ", " · Skipped ") + a.skipped[k] +
+        (m.nonzero_source ? L(" · 非零数来源为", " · Nonzero count from ") + sources[m.nonzero_source] : "")));
       box.append(detail);
     }
     const lines = geometryLines(round);
     if (lines.length) box.append(div("valid-area", ...lines.map(line => div("", line)),
-      small("几何依据端侧记录。有效区域以像素为单位，右、下边界不含在内。")));
+      small(L("几何依据端侧记录。有效区域以像素为单位，右、下边界不含在内。", "Geometry uses recorded values. Pixel bounds exclude the right and bottom edges."))));
     return box;
   }
   function issueList(row) {
-    const box = div("issue-list", dom("h3", "", row.previous ? "问题变化" : "本次问题"));
+    const box = div("issue-list", dom("h3", "", row.previous ? L("问题变化", "Issue history") : L("本次问题", "Current issues")));
     for (const i of row.issues)
       box.append(div("issue-line", dom("strong", i.change, changeText[i.change]), dom("span", "", issueName(i))));
     if (row.previous) box.append(small(issueLimit));
@@ -1324,7 +1038,7 @@ function handoffJson(data) {
     box.hidden = !row;
     if (!row) { box.replaceChildren(); return; }
     const a = view.answer3 || view.answer2, rows = evidenceRows(row, legacy.contracts);
-    const header = ["证据 · #" + n, ...(row.previous ? ["上次"] : []), "本次"];
+    const header = [L("证据 · #", "Evidence · #") + n, ...(row.previous ? [L("上次", "Prior")] : []), L("本次", "Current")];
     const body = dom("tbody", "");
     for (const [label, ...values] of rows) {
       const name = dom("th", "", label);
@@ -1335,20 +1049,20 @@ function handoffJson(data) {
       ...header.map(label => dom("th", "", label)))), body);
     const content = div("case-body", table);
     if (full?.issues.length) content.prepend(issueList(full));
-    if (row.gaps.length) content.prepend(div("case-gap", dom("strong", "", "本次缺证  "), gapsIn(row)));
-    content.append(small("坐标 [x, y, c] 从 0 起。非零包含容差内的变化，超差仅计严格越过阈值的元素。"));
+    if (row.gaps.length) content.prepend(div("case-gap", dom("strong", "", L("本次缺证  ", "Evidence gaps  ")), gapsIn(row)));
+    content.append(small(L("坐标 [x, y, c] 从 0 起。非零包含容差内的变化，超差仅计严格越过阈值的元素。", "Zero-based [x, y, c]. Nonzero includes differences within tolerance. Only values strictly above threshold count as breaches.")));
     if (full) {
       content.append(stagePanel(full.current));
       if (full.previous) content.append(dom("details", "previous-stages",
-        dom("summary", "", "查看上次阶段与几何"), stagePanel(full.previous, true)));
+        dom("summary", "", L("查看上次阶段与几何", "Previous stages and geometry")), stagePanel(full.previous, true)));
     }
     const fragment = dom("pre", "case-json", handoffJson(legacy));
-    const notes = btn("结论", () => show(false)), json = btn(full ? "JSON /2" : "JSON", () => show(true));
-    const copy = btn("复制本例结论", () => {
+    const notes = btn(L("结论", "Findings"), () => show(false)), json = btn(full ? "JSON /2" : "JSON", () => show(true));
+    const copy = btn(L("复制本例结论", "Copy sample findings"), () => {
       if (content.hidden)
-        previewCopy("样本 #" + n + " · answer/2 片段", "仅此样本。整批 " + a.status + "，退出 " + a.exit_code +
-          "。" + historyLabel[a.checks.history] + " 单例不能替代完整结论。", fragment.textContent);
-      else previewCopy("样本 #" + n + " · 判定与证据", "保留整批判定与核验范围。", selectedNote(row, rows));
+        previewCopy(L("样本 #", "Sample #") + n + L(" · answer/2 片段", " · answer/2 excerpt"), L("仅此样本。整批 ", "Selected sample only. Batch ") + a.status + L("，退出 ", ", exit ") + a.exit_code +
+          L("。", ". ") + historyLabel[a.checks.history] + L(" 单例不能替代完整结论。", " A single sample cannot represent the batch."), fragment.textContent);
+      else previewCopy(L("样本 #", "Sample #") + n + L(" · 判定与证据", " · Verdict and evidence"), L("保留整批判定与核验范围。", "Includes the batch verdict and scope."), selectedNote(row, rows));
     });
     copy.id = "copy-case";
     copy.setAttribute("aria-haspopup", "dialog");
@@ -1357,17 +1071,17 @@ function handoffJson(data) {
       fragment.hidden = !machine;
       notes.setAttribute("aria-pressed", String(!machine));
       json.setAttribute("aria-pressed", String(machine));
-      copy.textContent = machine ? "复制本例 JSON 片段" : "复制本例结论";
+      copy.textContent = machine ? L("复制本例 JSON 片段", "Copy sample JSON") : L("复制本例结论", "Copy sample findings");
     }
     show(false);
     const switcher = div("seg", notes, json);
     switcher.setAttribute("role", "group");
-    switcher.setAttribute("aria-label", "查看样本结论或原始字段");
-    const top = div("case-top", dom("h2", "", row.previous ? "两轮对照" : "本次证据"), switcher, copy);
+    switcher.setAttribute("aria-label", L("查看样本结论或原始字段", "Sample findings or raw fields"));
+    const top = div("case-top", dom("h2", "", row.previous ? L("两轮对照", "Compare runs") : L("本次证据", "Current evidence")), switcher, copy);
     if (full) {
-      const copyStages = btn("复制阶段 JSON /3", () => previewCopy(
-        "样本 #" + n + " · answer/3 片段", "仅复制该样本的 focus.items 记录。整批 " + a.decision +
-        " · " + a.status + " · 退出 " + a.exit_code + "。" + historyLabel[a.checks.history] +
+      const copyStages = btn(L("复制阶段 JSON /3", "Copy stage JSON /3"), () => previewCopy(
+        L("样本 #", "Sample #") + n + L(" · answer/3 片段", " · answer/3 excerpt"), L("仅复制该样本的 focus.items 记录。整批 ", "Selected focus.items record only. Batch ") + a.decision +
+        " · " + a.status + L(" · 退出 ", " · Exit ") + a.exit_code + L("。", ". ") + historyLabel[a.checks.history] +
         " " + scopeLimit(), handoffJson(full)));
       copyStages.id = "copy-case-v3";
       copyStages.setAttribute("aria-haspopup", "dialog");
@@ -1375,7 +1089,7 @@ function handoffJson(data) {
     }
     const sheet = div("case-sheet", top, content, fragment);
     sheet.append(div("case-source", historyLabel[a.checks.history],
-      full?.previous ? " 只读验包须保留完整目录并核对可信摘要。未指定旧报告时只核本轮。" : ""));
+      full?.previous ? L(" 只读验包须保留完整目录并核对可信摘要。未指定旧报告时只核本轮。", " For a read-only audit, keep all files and verify a trusted digest. Without a prior report only this run is checked.") : ""));
     if (view.navigator && view.navigator === box.firstElementChild) box.lastElementChild.replaceWith(sheet);
     else if (view.navigator) box.replaceChildren(view.navigator, sheet);
     else box.replaceChildren(sheet);
@@ -1399,10 +1113,10 @@ function handoffJson(data) {
       .join(" · ");
   const coverageLine = (a) =>
     [
-      "已核 " + count(a.verified) + " / 声明 " + count(a.declared),
-      "失败 " + count(a.failed),
-      "未核 " + count(a.unchecked),
-      "未声明 " + count(a.absent),
+      L("已核 ", "Verified ") + count(a.verified) + L(" / 声明 ", " / declared ") + count(a.declared),
+      L("失败 ", "Failed ") + count(a.failed),
+      L("未核 ", "Unchecked ") + count(a.unchecked),
+      L("未声明 ", "Undeclared ") + count(a.absent),
     ].join(" · ");
   // A label and its quantity must not wrap onto different lines.
   const units = (text) =>
@@ -1410,8 +1124,8 @@ function handoffJson(data) {
   function batchAudit(a) {
     const audit = a.attachments,
       errors = issues(a.error_counts),
-      heading = dom("summary", "", "整批附件  ", ...units(coverageLine(audit)));
-    if (errors) heading.append(dom("small", "", "按样本计  ", ...units(errors)));
+      heading = dom("summary", "", L("整批附件  ", "Batch attachments  "), ...units(coverageLine(audit)));
+    if (errors) heading.append(dom("small", "", L("按样本计  ", "By sample  "), ...units(errors)));
     const body = dom("tbody", "");
     for (const k of keyOrder) {
       const row = dom("tr", "", dom("th", "", stageName[k]));
@@ -1424,7 +1138,7 @@ function handoffJson(data) {
       }
       body.append(row);
     }
-    const head = dom("tr", "", ...["阶段", "参考附件", "候选附件"].map((t) => dom("th", "", t)));
+    const head = dom("tr", "", ...[L("阶段", "Stage"), L("参考附件", "Reference files"), L("候选附件", "Candidate files")].map((t) => dom("th", "", t)));
     return dom(
       "details",
       "batch-audit",
@@ -1432,33 +1146,33 @@ function handoffJson(data) {
       dom("table", "", dom("thead", "", head), body),
       div(
         "small",
-        "已核表示附件摘要、类型和形状与声明一致。错源记录即使附件已核，也不跨端比较。未声明项可包含非必需阶段。",
+        L("已核表示附件摘要、类型和形状与声明一致。错源记录即使附件已核，也不跨端比较。未声明项可包含非必需阶段。", "Verified attachments match their declared digest, type and shape. Wrong-source records are excluded from pairwise checks. Optional stages can be undeclared."),
       ),
-      div("small", "附件核验 SHA-256  ", mono(a.attachments_sha256)),
+      div("small", L("附件核验 SHA-256  ", "Attachment check SHA-256  "), mono(a.attachments_sha256)),
     );
   }
   const reportDigests = (a) =>
     a.previous_sha256
       ? [
-          ["历史报告", a.previous_sha256],
-          ["当前报告", a.current_sha256],
-          ["变化记录", a.changes_sha256],
+          [L("历史报告", "Prior report"), a.previous_sha256],
+          [L("当前报告", "Current report"), a.current_sha256],
+          [L("变化记录", "Change record"), a.changes_sha256],
         ]
-      : [["报告", a.report_sha256]];
+      : [[L("报告", "Report"), a.report_sha256]];
   const numericLabel = {
-    EQUAL: "逐值相等",
-    WITHIN_TOLERANCE: "有残差，在容差内",
-    DIFF: "超差",
-    UNAVAILABLE: "无可比数值",
-    SKIP: "未参与比较",
+    EQUAL: L("逐值相等", "Exactly equal"),
+    WITHIN_TOLERANCE: L("有残差，在容差内", "Different, within tolerance"),
+    DIFF: L("超差", "Over tolerance"),
+    UNAVAILABLE: L("无可比数值", "No comparable values"),
+    SKIP: L("未参与比较", "Skipped"),
   };
   function attachment(state) {
-    const label = { VERIFIED: "已核", FAILED: "失败", UNCHECKED: "未核", ABSENT: "未声明" }[state.state];
+    const label = { VERIFIED: L("已核", "Verified"), FAILED: L("失败", "Failed"), UNCHECKED: L("未核", "Unchecked"), ABSENT: L("未声明", "Undeclared") }[state.state];
     return state.reason && state.reason !== "NOT_DECLARED"
-      ? label + "（" + reason(state.reason) + "）"
+      ? label + L("（", " (") + reason(state.reason) + L("）", ")")
       : label;
   }
-  const attachmentsAt = (check) => "参考" + attachment(check.ref) + " · 候选" + attachment(check.cand);
+  const attachmentsAt = (check) => L("参考", "Reference ") + attachment(check.ref) + L(" · 候选", " · Candidate ") + attachment(check.cand);
   function contractIssues(c, k, check) {
     const items = [];
     for (const [side, name] of Object.entries(sides)) {
@@ -1469,8 +1183,8 @@ function handoffJson(data) {
           const actual = meta
             ? [rgbaName(meta.dtype), meta.layout, meta.channels].join(" · ")
             : describeDeclaration(c, k, side);
-          items.push(name + "端声明 " + actual + "，要求 " + expected);
-        } else items.push((side === "pair" ? name : name + "端") + reason(code));
+          items.push(name + L("端声明 ", " declared ") + actual + L("，要求 ", ", expected ") + expected);
+        } else items.push((side === "pair" ? name : name + L("端", " side")) + L("", " · ") + reason(code));
       }
     }
     return items;
@@ -1500,45 +1214,45 @@ function handoffJson(data) {
       const d = c.stages[k],
         check = checks[k];
       if (d.status === "SKIP" && report.mode === "full") {
-        const side = !d.ref_shape && !d.cand_shape ? "两端" : !d.ref_shape ? "参考" : "候选";
-        items.push([stageName[k] + " · " + side + "未采集，可选跳过", k]);
+        const side = !d.ref_shape && !d.cand_shape ? L("两端", "Both") : !d.ref_shape ? L("参考", "Reference") : L("候选", "Candidate");
+        items.push([stageName[k] + " · " + side + L("未采集，可选跳过", " · Not captured, optional stage skipped"), k]);
       }
       for (const [side, name] of Object.entries(sides)) {
         for (const code of check.evidence[side]) {
           if (code === "ORIGINAL_INVALID") {
             sampleProblems.add(originalReasons[originalOf(c)?.reason] || reason(code));
           } else if (code === "SOURCE_MISMATCH" || code === "CASE_SET") {
-            const label = name + reason(code);
+            const label = name + L("", " · ") + reason(code);
             sampleProblems.add(label);
           } else if (code === "MISSING" && side !== "pair") {
-            if (check[side].state !== "VERIFIED") items.push([stageName[k] + " · " + name + "缺件", k]);
+            if (check[side].state !== "VERIFIED") items.push([stageName[k] + " · " + name + L("缺件", " · Missing file"), k]);
             if (missingGeometry(c, k, side))
-              items.push([name + "缺实测几何，补边附件" + attachment(check[side]), k]);
-          } else items.push([stageName[k] + " · " + name + reason(code), k]);
+              items.push([name + L("缺实测几何，补边附件", " · No measured geometry. Padding attachment ") + attachment(check[side]), k]);
+          } else items.push([stageName[k] + " · " + name + L("", " · ") + reason(code), k]);
         }
       }
     }
     if (sampleProblems.size) {
       const remaining = keyOrder.filter((stage) => !items.some(([, key]) => key === stage));
-      items.unshift([[...sampleProblems].join("、") + "，禁止作差", remaining]);
+      items.unshift([[...sampleProblems].join(L("、", ", ")) + L("，禁止作差", ", excluded from subtraction"), remaining]);
     }
     const skipped = keyOrder.find((k) => c.stages[k].status === "SKIP");
     if (report.mode === "input")
-      items.push([skipped ? "仅查输入，上游数值按策略跳过" : "仅查输入，未核验上游结果", skipped]);
-    return items.length ? items : [["当前范围内无缺项"]];
+      items.push([skipped ? L("仅查输入，上游数值按策略跳过", "Input only. Upstream values skipped by policy") : L("仅查输入，未核验上游结果", "Input only. Upstream results unchecked"), skipped]);
+    return items.length ? items : [[L("当前范围内无缺项", "Nothing missing in scope")]];
   }
   function facts(c) {
     const a = view.agent;
     if (quick) {
       if (!a.comparable)
         return [
-          ["逐项比较", [["不可比 · " + a.codes.join(" / "), "model_input"]]],
-          ["差异位置", [["无可用坐标"]]],
+          [L("逐项比较", "Elementwise comparison"), [[L("不可比 · ", "Incomparable · ") + a.codes.join(" / "), "model_input"]]],
+          [L("差异位置", "Difference location"), [[L("无可用坐标", "Coordinates unavailable")]]],
         ];
       return [
-        ["首次超差 [x, y, c]", [[a.first_at_xyc ? coordinate(a.first_at_xyc) : "未见超差", "model_input"]]],
+        [L("首次超差 [x, y, c]", "First breach [x, y, c]"), [[a.first_at_xyc ? coordinate(a.first_at_xyc) : L("未见超差", "No breach"), "model_input"]]],
         [
-          "最大绝对误差",
+          L("最大绝对误差", "Max absolute error"),
           [
             [
               fmt(a.metrics.max_abs) + (a.metrics.max_at_xyc ? " · " + coordinate(a.metrics.max_at_xyc) : ""),
@@ -1551,7 +1265,7 @@ function handoffJson(data) {
     const full = stageRow(c)?.current;
     const k = c.first_diff;
     const m = c.stages.model_input.metrics;
-    let first = k ? stageName[k] : c.status === "INCOMPLETE" ? "尚未确认" : "未见超差";
+    let first = k ? stageName[k] : c.status === "INCOMPLETE" ? L("尚未确认", "Unconfirmed") : L("未见超差", "No breach");
     const checks = checksOf(c);
     const contract = keyOrder.flatMap((stage) =>
       contractIssues(c, stage, checks[stage]).map((text) => [stageName[stage] + " · " + text, stage]),
@@ -1566,40 +1280,40 @@ function handoffJson(data) {
         left = dimensions(d.ref_shape, k, "ref"),
         right = dimensions(d.cand_shape, k, "cand");
       if (left && right && dims(left) !== dims(right)) {
-        const diff = ["宽", "高"].flatMap((label, i) =>
+        const diff = [L("宽", "Width"), L("高", "Height")].flatMap((label, i) =>
           left[i] === right[i] ? [] : [label + " " + left[i] + " → " + right[i] + " px"],
         );
-        first += " · " + diff.join("，");
+        first += " · " + diff.join(L("，", ", "));
       }
     }
     const model = full?.stages.model_input;
     let final = model ? relation(model.numeric) + " · " + semanticsText[model.semantics] :
       numericLabel[checks.model_input.numeric];
     if (m?.different_pixels) {
-      final += " · " + count(m.different_pixels) + " 像素";
+      final += " · " + count(m.different_pixels) + L(" 像素", " pixels");
       const firstAt = model ? model.numeric.first_over_xyc : view.preview.items[c.id + "/model_input"]?.first;
-      if (firstAt) final += " · 首次超差 y=" + firstAt[1];
+      if (firstAt) final += L(" · 首次超差 y=", " · First breach y=") + firstAt[1];
     }
     return [
       ...(full ? [
-        ["首次数值超差", [[full.first_numeric ? firstStage(full.first_numeric) :
-          full.status === "PASS" ? "未见超差" : "未观察到", full.first_numeric]]],
-        ["首次规范冲突", [[firstStage(full.first_contract), full.first_contract]]],
-      ] : [["最早有证据的差异", [[first, k]]]]),
-      ["最终输入 · 数值" + (full ? " · " + full.final_input : ""), [[final, "model_input"]]],
+        [L("首次数值超差", "First numeric breach"), [[full.first_numeric ? firstStage(full.first_numeric) :
+          full.status === "PASS" ? L("未见超差", "No breach") : L("未观察到", "Not observed"), full.first_numeric]]],
+        [L("首次规范冲突", "First rule conflict"), [[firstStage(full.first_contract), full.first_contract]]],
+      ] : [[L("最早有证据的差异", "First observed difference"), [[first, k]]]]),
+      [L("最终输入 · 数值", "Final input · Values") + (full ? " · " + full.final_input : ""), [[final, "model_input"]]],
       [
-        "接口与几何约定",
+        L("接口与几何约定", "Interface and geometry rules"),
         contract.length
           ? contract
           : [
               [
                 c.errors.some((code) => ["SOURCE_MISMATCH", "ORIGINAL_INVALID", "CASE_SET"].includes(code))
-                  ? "无法确认两端一致"
-                  : "已核项未见违规",
+                  ? L("无法确认两端一致", "Agreement unknown")
+                  : L("已核项未见违规", "No violations in checked items"),
               ],
             ],
       ],
-      ["证据覆盖与跳过", gaps(c, checks)],
+      [L("证据覆盖与跳过", "Coverage and omissions"), gaps(c, checks)],
     ];
   }
   function jump(key) {
@@ -1609,75 +1323,75 @@ function handoffJson(data) {
   }
   // These descriptions are shared by the report and the human handoff.
   // Only the Rust trial can classify a difference or decide applicability.
-  const regionNames = { content: "有效内容", top: "上边", bottom: "下边", left: "左边", right: "右边" };
+  const regionNames = { content: L("有效内容", "Content"), top: L("上边", "Top"), bottom: L("下边", "Bottom"), left: L("左边", "Left"), right: L("右边", "Right") };
   const locationText = (point) => (point ? coordinate(point) : "—");
-  const fillText = (value) => (value ? coordinate(value) : "无统一常量");
+  const fillText = (value) => (value ? coordinate(value) : L("无统一常量", "Varies"));
   const roundingProbe =
-    "限 640 × 640 画布、居中等比、无裁剪且关闭 auto。运行 pixelaudit probe rounding -o probe.png，按每张指定探针的实测内容高度继续。不能填入普通图高度或补边后高度。";
+    L("限 640 × 640 画布、居中等比、无裁剪且关闭 auto。运行 pixelaudit probe rounding -o probe.png，按每张指定探针的实测内容高度继续。不能填入普通图高度或补边后高度。", "Requires a 640 × 640 canvas, centered proportional resize, no cropping and auto disabled. Run pixelaudit probe rounding -o probe.png and enter each probe's measured content height. Do not enter a regular image height or a padded height.");
   const fp16Rule =
-    "参考 FP32 → FP16 → FP32，舍入到最近值，中点取偶，保留次正规数。非有限输入或半精度溢出时不作结论。";
+    L("参考 FP32 → FP16 → FP32，舍入到最近值，中点取偶，保留次正规数。非有限输入或半精度溢出时不作结论。", "Reference FP32 → FP16 → FP32. Round to nearest, ties to even. Subnormals retained. Nonfinite input or overflow precludes a conclusion.");
   function unavailable(c, trial, key) {
     const png = originalOf(c);
     if (png?.reason && png.reason !== "SOURCE_MISMATCH")
-      return { result: "不可验证 · " + originalReasons[png.reason], lines: [], next: reviewOf(c).next_step };
+      return { result: L("不可验证 · ", "Unverified · ") + originalReasons[png.reason], lines: [], next: EN ? nextCheck(c) : reviewOf(c).next_step };
     const geometry = trial.reason === "GEOMETRY_MISMATCH";
     const causes = {
-      SOURCE_MISMATCH: ["原件不符", "先找回同一原件的两端记录。禁止跨源试算。"],
-      SKIP: ["本策略跳过该阶段", "若要定位补边，需用完整策略核验同源的分阶段记录。"],
-      MISSING: ["缺少可用记录", "按上方证据缺口补齐该阶段的记录，再按原策略核验。"],
-      GEOMETRY_INVALID: ["几何记录与画布冲突", "核对实际缩放尺寸、四边距及补边后的画布，不按边缘颜色推断。"],
-      GEOMETRY_MISSING: ["缺少实测几何", "补录缩放尺寸与四边距，不按边缘颜色推断。"],
-      GEOMETRY_MISMATCH: ["两端有效区域未对齐", "先核对缩放尺寸与四边位置。"],
+      SOURCE_MISMATCH: [L("原件不符", "Source mismatch"), L("先找回同一原件的两端记录。禁止跨源试算。", "Restore both records of the same original. Never combine different sources for a trial.")],
+      SKIP: [L("本策略跳过该阶段", "Stage skipped by policy"), L("若要定位补边，需用完整策略核验同源的分阶段记录。", "Check stage records of the same source under a full policy to trace padding.")],
+      MISSING: [L("缺少可用记录", "No usable record"), L("按上方证据缺口补齐该阶段的记录，再按原策略核验。", "Restore missing records for this stage, then recheck under the original policy.")],
+      GEOMETRY_INVALID: [L("几何记录与画布冲突", "Geometry conflicts with the canvas"), L("核对实际缩放尺寸、四边距及补边后的画布，不按边缘颜色推断。", "Check the actual resize, margins and canvas. Border colors cannot establish geometry.")],
+      GEOMETRY_MISSING: [L("缺少实测几何", "Missing measured geometry"), L("补录缩放尺寸与四边距，不按边缘颜色推断。", "Capture the actual resize and four margins. Border colors cannot establish geometry.")],
+      GEOMETRY_MISMATCH: [L("两端有效区域未对齐", "Valid content areas are misaligned"), L("先核对缩放尺寸与四边位置。", "Check resize dimensions and the four margins first.")],
       INCOMPATIBLE:
         key === "padding"
-          ? ["补边记录不可比", "核对画布形状、通道和采集位置。"]
-          : ["缺少可比的 FP32 输入", "核对两端原始类型、形状、布局和通道约定。"],
-      NONFINITE: ["输入含非有限值", "先查清非有限值的来源。"],
-      OVERFLOW: ["转为 FP16 时溢出", "核查参考值域及部署精度。"],
+          ? [L("补边记录不可比", "Incomparable padding records"), L("核对画布形状、通道和采集位置。", "Verify canvas shape, channel order and capture points.")]
+          : [L("缺少可比的 FP32 输入", "No comparable FP32 input"), L("核对两端原始类型、形状、布局和通道约定。", "Check original types, shapes, layouts and channel contracts.")],
+      NONFINITE: [L("输入含非有限值", "Nonfinite input"), L("先查清非有限值的来源。", "Find where nonfinite values originated.")],
+      OVERFLOW: [L("转为 FP16 时溢出", "FP16 overflow"), L("核查参考值域及部署精度。", "Check the reference range and deployment precision.")],
     };
-    const [message, next] = causes[trial.reason] || [reason(trial.reason), "核对上方记录及其适用条件。"];
+    const [message, next] = causes[trial.reason] || [reason(trial.reason), L("核对上方记录及其适用条件。", "Check the records and assumptions above.")];
     const lines = [];
     if (geometry) {
       for (const side of ["ref", "cand"]) {
         const g = c[side + "_geometry"];
         if (g)
-          lines.push(sides[side] + "缩放 " + dims(g.resized_wh) + " · 左上右下 " + coordinate(g.pad_ltrb));
+          lines.push(sides[side] + L("缩放 ", " resized to ") + dims(g.resized_wh) + L(" · 左上右下 ", " · Left top right bottom ") + coordinate(g.pad_ltrb));
       }
     }
     const probe = geometry && dims(c.ref_geometry.resized_wh) !== dims(c.cand_geometry.resized_wh);
     return {
-      result: "不可验证 · " + message,
+      result: L("不可验证 · ", "Unverified · ") + message,
       lines,
-      next: probe ? next + "若要另测取整，" + roundingProbe : next,
+      next: probe ? next + L("若要另测取整，", "To test rounding separately, ") + roundingProbe : next,
     };
   }
   function paddingTrial(c, p) {
     if (p.status === "UNAVAILABLE") return unavailable(c, p, "padding");
     if (p.status === "NOT_APPLICABLE")
-      return { result: "不适用 · 两端均无补边", lines: ["有效内容覆盖整个画布。"] };
+      return { result: L("不适用 · 两端均无补边", "Not applicable · Neither side uses padding"), lines: [L("有效内容覆盖整个画布。", "Content fills the canvas.")] };
     const [result, next] = {
-      FILL_ONLY: ["仅填充值差异", "核对两端实际传入的填充值和训练规范。现有证据无法裁定应采用哪个值。"],
-      CONTENT_DIFF: ["有效内容仍有差异", "先核对内容区首差，再检查缩放结果和画布内的放置位置。"],
-      BORDER_DIFF: ["差异在边带，未形成统一填充值", "逐边核对写入范围和实际填充方式。"],
-      UNCHANGED: ["内容与各边均相同", "该阶段未见差异。"],
+      FILL_ONLY: [L("仅填充值差异", "Only the padding constant differs"), L("核对两端实际传入的填充值和训练规范。现有证据无法裁定应采用哪个值。", "Check actual fill values against the training specification. The evidence cannot tell which value is correct.")],
+      CONTENT_DIFF: [L("有效内容仍有差异", "Content still differs"), L("先核对内容区首差，再检查缩放结果和画布内的放置位置。", "Locate the first content difference, then check the resize and its placement.")],
+      BORDER_DIFF: [L("差异在边带，未形成统一填充值", "Border differences with no common fill"), L("逐边核对写入范围和实际填充方式。", "Check the written area and fill operation for each edge.")],
+      UNCHANGED: [L("内容与各边均相同", "Content and borders match"), L("该阶段未见差异。", "No differences at this stage.")],
     }[p.status];
     const g = c.ref_geometry,
       m = c.stages.letterbox.metrics,
       inside = p.regions.content;
     const lines = [
-      "两端缩放 " +
+      L("两端缩放 ", "Both resized to ") +
         dims(g.resized_wh) +
-        " · 画布 " +
+        L(" · 画布 ", " · Canvas ") +
         dims(report.policy.target_wh) +
-        " · 左上右下 " +
+        L(" · 左上右下 ", " · Left top right bottom ") +
         coordinate(g.pad_ltrb),
     ];
     // Keep observed colours out of the shared, human-readable lines.
     const localFill = p.ref_fill_bgr || p.cand_fill_bgr
-      ? "填充 BGR · 参考 " + fillText(p.ref_fill_bgr) + " · 候选 " + fillText(p.cand_fill_bgr)
+      ? L("填充 BGR · 参考 ", "BGR fill · Reference ") + fillText(p.ref_fill_bgr) + L(" · 候选 ", " · Candidate ") + fillText(p.cand_fill_bgr)
       : null;
     if (inside.first_at_xyc)
-      lines.push("内容区首差 " + coordinate(inside.first_at_xyc) + " · 最大绝对差 " + inside.max_abs);
+      lines.push(L("内容区首差 ", "First content difference ") + coordinate(inside.first_at_xyc) + L(" · 最大绝对差 ", " · Max absolute error ") + inside.max_abs);
     return {
       result,
       next,
@@ -1685,10 +1399,10 @@ function handoffJson(data) {
       localFill,
       regions: p.regions,
       stats: [
-        ["画布差异像素", m.different_pixels],
-        ["画布差异标量", m.different_elements],
-        ["内容区差异像素", inside.different_pixels],
-        ["内容区差异标量", inside.different_elements],
+        [L("画布差异像素", "Canvas pixels changed"), m.different_pixels],
+        [L("画布差异标量", "Canvas scalars changed"), m.different_elements],
+        [L("内容区差异像素", "Content pixels changed"), inside.different_pixels],
+        [L("内容区差异标量", "Content scalars changed"), inside.different_elements],
       ],
     };
   }
@@ -1696,34 +1410,34 @@ function handoffJson(data) {
     if (f.status === "UNAVAILABLE") return unavailable(c, f, "fp16");
     const original = quick ? view.agent.numeric : checksOf(c).model_input.numeric;
     const title = {
-      EXACT: "试算后逐值相等",
-      WITHIN_TOLERANCE: "试算后不等，仅在原容差内",
-      RESIDUAL: f.original_different_elements ? "仍有超差残差" : "试算引入超差",
+      EXACT: L("试算后逐值相等", "Exactly equal after trial"),
+      WITHIN_TOLERANCE: L("试算后不等，仅在原容差内", "Different, within original tolerance"),
+      RESIDUAL: f.original_different_elements ? L("仍有超差残差", "Residual over tolerance") : L("试算引入超差", "Trial introduced a breach"),
     }[f.status];
     const limit =
-      original === "EQUAL" ? "试算偏差不计入原始异常。" : !f.informative ? "转换未改变任何参考值。" : "";
+      original === "EQUAL" ? L("试算偏差不计入原始异常。", "Trial differences do not count as original violations.") : !f.informative ? L("转换未改变任何参考值。", "Conversion changed no reference values.") : "";
     const lines = [
-      "共 " + count(f.total_elements) + " 个标量，转换改变参考值 " + count(f.converted_elements) + " 个。",
-      "最大绝对残差 " + f.max_abs + (f.max_at_xyc ? " · " + coordinate(f.max_at_xyc) : ""),
+      L("共 ", "Total ") + count(f.total_elements) + L(" 个标量，转换改变参考值 ", " scalars, reference changes ") + count(f.converted_elements) + L(" 个。", " ."),
+      L("最大绝对残差 ", "Max absolute residual ") + f.max_abs + (f.max_at_xyc ? " · " + coordinate(f.max_at_xyc) : ""),
     ];
     if (f.first_unequal_at_xyc)
       lines.push(
-        "首次不等 " +
+        L("首次不等 ", "First unequal ") +
           coordinate(f.first_unequal_at_xyc) +
-          (f.first_at_xyc ? " · 首次超差 " + coordinate(f.first_at_xyc) : ""),
+          (f.first_at_xyc ? L(" · 首次超差 ", " · First breach ") + coordinate(f.first_at_xyc) : ""),
       );
     return {
-      result: original === "EQUAL" ? "原本逐值相等 · " + title : title,
+      result: original === "EQUAL" ? L("原本逐值相等 · ", "Originally identical · ") + title : title,
       stats: [
-        ["原始超差标量", f.original_different_elements],
-        ["试算后不等", f.unequal_elements],
-        ["试算后超差", f.different_elements],
+        [L("原始超差标量", "Original scalar breaches"), f.original_different_elements],
+        [L("试算后不等", "Unequal after trial"), f.unequal_elements],
+        [L("试算后超差", "Over tolerance after trial"), f.different_elements],
       ],
       lines,
       next: limit
-        ? limit + "本例无法辨别是否经过 FP16。"
-        : (f.status === "EXACT" ? "这种转换可解释所见差异，" : "仅凭数值关系") +
-          "不能证明实际经过 FP16。请在疑似转换前后分别采集张量，核对类型与残差。",
+        ? limit + L("本例无法辨别是否经过 FP16。", "This sample cannot distinguish FP16 use.")
+        : (f.status === "EXACT" ? L("这种转换可解释所见差异，", "This conversion fits the observed differences. ") : L("仅凭数值关系", "The numerical relationship alone ")) +
+          L("不能证明实际经过 FP16。请在疑似转换前后分别采集张量，核对类型与残差。", "cannot prove that FP16 was used. Capture tensors before and after the suspected conversion. Check types and residuals."),
     };
   }
   function trialReport(c, sample) {
@@ -1731,22 +1445,22 @@ function handoffJson(data) {
     if (!data) return null;
     const item = quick ? data : view.trials.get(sample);
     const cards = [];
-    if (!quick) cards.push({ name: "补边后 · 分区核对", ...paddingTrial(c, item.padding) });
-    cards.push({ name: (quick ? "数组" : "最终输入") + " · FP16 往返", ...halfTrial(c, item.fp16) });
+    if (!quick) cards.push({ name: L("补边后 · 分区核对", "After padding · Regions"), ...paddingTrial(c, item.padding) });
+    cards.push({ name: (quick ? L("数组", "Array") : L("最终输入", "Final input")) + L(" · FP16 往返", " · FP16 round trip"), ...halfTrial(c, item.fp16) });
     const scope =
-      (data.scope === "synthetic" ? "合成示例 · " : "") +
-      (quick ? "仅核验数组，不能定位补边阶段" : "样本 #" + sample + " · 仅验证对应阶段") +
-      " · 原判定保持 " +
+      (data.scope === "synthetic" ? L("合成示例 · ", "Synthetic example · ") : "") +
+      (quick ? L("仅核验数组，不能定位补边阶段", "Array check only. Padding stage unknown") : L("样本 #", "Sample #") + sample + L(" · 仅验证对应阶段", " · Selected stage only")) +
+      L(" · 原判定保持 ", " · Original verdict retained ") +
       c.status;
-    const rules = ["位置从 0 起，按 [x, y, c] 读取。"];
-    if (item.padding?.regions) rules.push("补边按两端几何划分，上下边含四角，左右边只计内容高度。");
+    const rules = [L("位置从 0 起，按 [x, y, c] 读取。", "Read zero-based [x, y, c].")];
+    if (item.padding?.regions) rules.push(L("补边按两端几何划分，上下边含四角，左右边只计内容高度。", "Padding uses recorded geometry. Top and bottom include corners. Left and right span content height only."));
     if (item.fp16.status === "UNAVAILABLE")
-      rules.push("FP16 试算不可用，未比较残差。不能据此判断实际转换路径或责任端。");
+      rules.push(L("FP16 试算不可用，未比较残差。不能据此判断实际转换路径或责任端。", "FP16 trial unavailable. No residuals were compared. Conversion path and responsibility remain unknown."));
     else
       rules.push(
         fp16Rule,
         data.note,
-        "按原规则比较残差，阈值为 " + data.atol + " + " + data.rtol + " × |原始参考值|。",
+        L("按原规则比较残差，阈值为 ", "Original tolerance applied to residuals. Threshold ") + data.atol + " + " + data.rtol + L(" × |原始参考值|。", " × |original reference|."),
       );
     return {
       cards,
@@ -1763,27 +1477,27 @@ function handoffJson(data) {
       .map((fragment, i) => (i % 2 ? dom("span", "trial-unit", fragment) : fragment));
   }
   function regionBreakdown(regions) {
-    const details = dom("details", "partitions", dom("summary", "", "核对内容与四边 · [x, y, c]"));
+    const details = dom("details", "partitions", dom("summary", "", L("核对内容与四边 · [x, y, c]", "Content and margins · [x, y, c]")));
     for (const [key, name] of Object.entries(regionNames)) {
       const r = regions[key],
         row = div("partition", dom("strong", "", name));
       const parts = [
-        "面积 " +
+        L("面积 ", "Area ") +
           count(r.area_pixels) +
-          " px · 差异 " +
+          L(" px · 差异 ", " px · Differences ") +
           count(r.different_pixels) +
-          " 像素 / " +
+          L(" 像素 / ", " pixels / ") +
           count(r.different_elements) +
-          " 标量",
-        "最大绝对差 " +
+          L(" 标量", " scalars"),
+        L("最大绝对差 ", "Peak absolute error ") +
           r.max_abs +
-          " · 首次 " +
+          L(" · 首次 ", " · First ") +
           locationText(r.first_at_xyc) +
-          " · 峰值 " +
+          L(" · 峰值 ", " · Peak ") +
           locationText(r.max_at_xyc),
       ];
       if (key !== "content" && r.area_pixels)
-        parts.push("BGR · 参考 " + fillText(r.ref_fill_bgr) + " · 候选 " + fillText(r.cand_fill_bgr));
+        parts.push(L("BGR · 参考 ", "BGR · Reference ") + fillText(r.ref_fill_bgr) + L(" · 候选 ", " · Candidate ") + fillText(r.cand_fill_bgr));
       row.append(div("", ...parts.map((text) => div("", ...trialLine(text)))));
       details.append(row);
     }
@@ -1794,9 +1508,9 @@ function handoffJson(data) {
     panel.hidden = !t;
     panel.replaceChildren();
     if (!t) return;
-    const header = div("row", dom("h2", "", "只读试算"), small(t.scope));
+    const header = div("row", dom("h2", "", L("只读试算", "Read-only trial")), small(t.scope));
     if (quick && view.explain_raw)
-      header.append(btn("下载验证详情", () => downloadJson("explain.json", view.explain_raw)));
+      header.append(btn(L("下载验证详情", "Download trial details"), () => downloadJson("explain.json", view.explain_raw)));
     const cards = div("trials");
     for (const item of t.cards) {
       const card = dom("article", "trial", small(item.name), dom("h3", "", item.result));
@@ -1813,11 +1527,11 @@ function handoffJson(data) {
       if (item.regions) card.append(regionBreakdown(item.regions));
       cards.append(card);
     }
-    const rules = dom("details", "trial-rules", dom("summary", "", "试算方法与验证详情 SHA-256"));
+    const rules = dom("details", "trial-rules", dom("summary", "", L("试算方法与验证详情 SHA-256", "Method and verification SHA-256")));
     for (const line of t.rules) rules.append(div("", line));
     rules.append(
-      div("", "正式结果 SHA-256", mono(view.explain.report_sha256)),
-      div("", "验证详情 SHA-256", mono(t.digest)),
+      div("", L("正式结果 SHA-256", "Formal result SHA-256"), mono(view.explain.report_sha256)),
+      div("", L("验证详情 SHA-256", "Verification SHA-256"), mono(t.digest)),
     );
     panel.append(header, cards, rules);
   }
@@ -1826,11 +1540,11 @@ function handoffJson(data) {
   function humanSummary(c, sample, rows, step, trial) {
     const a = view.agent,
       n = a.summary;
-    const lines = ["PixelAudit · 已脱敏 · " + a.status + " · EXIT " + a.exit_code];
+    const lines = [L("PixelAudit · 已脱敏 · ", "PixelAudit · Redacted · ") + a.status + " · EXIT " + a.exit_code];
     if (quick) {
       for (const side of ["ref", "cand"])
         lines.push(
-          (side === "ref" ? "参考 " : "候选 ") +
+          (side === "ref" ? L("参考 ", "Reference ") : L("候选 ", "Candidate ")) +
             rgbaName(a[side + "_dtype"]) +
             " · " +
             a[side + "_layout"] +
@@ -1840,32 +1554,32 @@ function handoffJson(data) {
     } else {
       lines.push(
         [
-          a.scope === "synthetic" ? "合成示例" : "实测采集",
+          a.scope === "synthetic" ? L("合成示例", "Synthetic example") : L("实测采集", "Captured records"),
           modeLabel(a.mode),
-          a.build_bound ? "绑定本次构建" : view.live ? "现场记录，未验证本次构建" : "仅快照，未验证本次构建",
+          a.build_bound ? L("绑定本次构建", "Linked to this build") : view.live ? L("现场记录，未验证本次构建", "Live capture, build unverified") : L("仅快照，未验证本次构建", "Snapshots only, build unverified"),
         ].join(" · "),
       );
       lines.push(
-        "整批 " +
+        L("整批 ", "Batch ") +
           n.total +
-          " · 通过 " +
+          L(" · 通过 ", " · Passed ") +
           n.passed +
-          " · 缺证 " +
+          L(" · 缺证 ", " · Incomplete ") +
           n.incomplete +
-          " · 已确认差异 " +
+          L(" · 已确认差异 ", " · Confirmed ") +
           n.confirmed_diff +
-          "（含输入违规 " +
+          L("（含输入违规 ", " (input violations ") +
           n.input_diff +
-          "）· 缺证且有差异 " +
+          L("）· 缺证且有差异 ", ") · Both missing and different ") +
           n.incomplete_with_diff,
       );
-      if (a.errors.length) lines.push("批次问题  " + a.errors.join("、"));
+      if (a.errors.length) lines.push(L("批次问题  ", "Batch issues  ") + a.errors.join(L("、", ", ")));
       const problems = issues(a.error_counts);
-      if (problems) lines.push("整批分类（各类按样本计，可重叠）  " + problems);
-      lines.push("整批附件  " + coverageLine(a.attachments), "未核同一端各阶段间的内容连续性。");
-      if (a.mode === "input") lines.push("未核验解码、缩放和补边结果，不能由最终输入推断上游是否一致。");
+      if (problems) lines.push(L("整批分类（各类按样本计，可重叠）  ", "Counts by sample, may overlap  ") + problems);
+      lines.push(L("整批附件  ", "Batch attachments  ") + coverageLine(a.attachments), L("未核同一端各阶段间的内容连续性。", "Within-side continuity unchecked."));
+      if (a.mode === "input") lines.push(L("未核验解码、缩放和补边结果，不能由最终输入推断上游是否一致。", "Decoding, resizing and padding were not checked. Final input alone cannot establish upstream agreement."));
       lines.push(
-        "样本 #" +
+        L("样本 #", "Sample #") +
           sample +
           " · " +
           c.status +
@@ -1874,29 +1588,29 @@ function handoffJson(data) {
           (changeFor(c) ? " · " + statusLabel(changeFor(c)) : ""),
       );
       if (view.review) lines.push(sourceLine(c));
-      lines.push("最终输入判定  " + c.final_input);
-      if (c.last_match_before) lines.push("首差前最后通过  " + stageName[c.last_match_before]);
+      lines.push(L("最终输入判定  ", "Final input verdict  ") + c.final_input);
+      if (c.last_match_before) lines.push(L("首差前最后通过  ", "Last pass before first conflict  ") + stageName[c.last_match_before]);
     }
-    lines.push("容差  atol=" + a.atol + " · rtol=" + a.rtol);
-    for (const [name, items] of rows) lines.push(name + "  " + items.map(([s]) => s).join("，"));
+    lines.push(L("容差  atol=", "Tolerances  atol=") + a.atol + " · rtol=" + a.rtol);
+    for (const [name, items] of rows) lines.push(name + "  " + items.map(([s]) => s).join(L("，", ", ")));
     const m = c.stages.model_input.metrics;
     if (m) {
       if (m.different_elements)
         lines.push(
-          (quick ? "数组" : "最终输入") +
-            "数值超差  " +
+          (quick ? L("数组", "Array") : L("最终输入", "Final input")) +
+            L("数值超差  ", "Over tolerance  ") +
             m.different_pixels +
-            " 像素 · " +
+            L(" 像素 · ", " pixels · ") +
             m.different_elements +
-            " 标量",
+            L(" 标量", " scalars"),
         );
       const firstAt = view.preview.items[c.id + "/model_input"]?.first;
-      if (!quick && firstAt) lines.push("最终输入首次超差 [x, y, c] " + coordinate(firstAt));
+      if (!quick && firstAt) lines.push(L("最终输入首次超差 [x, y, c] ", "First input breach [x, y, c] ") + coordinate(firstAt));
       if (m.max_at_xyc)
-        lines.push("全体最大绝对误差 " + m.max_abs + " · [x, y, c] " + coordinate(m.max_at_xyc));
-    } else lines.push((quick ? "数组" : "最终输入") + "无可比数值指标。");
+        lines.push(L("全体最大绝对误差 ", "Global max absolute error ") + m.max_abs + " · [x, y, c] " + coordinate(m.max_at_xyc));
+    } else lines.push((quick ? L("数组", "Array") : L("最终输入", "Final input")) + L("无可比数值指标。", "No comparable metrics."));
     if (!quick) {
-      lines.push("当前样本附件与数值（附件已核不证明同源）");
+      lines.push(L("当前样本附件与数值（附件已核不证明同源）", "Sample files and values. Verified attachments alone cannot establish a common source."));
       for (const k of keyOrder) {
         const stage = checksOf(c)[k];
         lines.push(stageName[k] + "  " + attachmentsAt(stage) + " · " + numericLabel[stage.numeric]);
@@ -1907,21 +1621,21 @@ function handoffJson(data) {
       lines.push(...detail.issues.map(issueText), ...stageLines(detail.current), scopeLimit());
       if (detail.previous) lines.push(issueLimit);
     }
-    lines.push("下一步  " + step, a.scope_note);
+    lines.push(L("下一步  ", "Next  ") + step, EN ? quick ? arrayBoundary : scopeLimit() : a.scope_note);
     if (trial) {
-      lines.push("只读试算 · " + trial.scope);
+      lines.push(L("只读试算 · ", "Read-only trial · ") + trial.scope);
       for (const card of trial.cards) {
         lines.push(card.name + "  " + card.result);
         if (card.stats) lines.push(card.stats.map(([label, value]) => label + " " + value).join(" · "));
         lines.push(...card.lines);
         if (card.next) lines.push(card.next);
       }
-      lines.push(...trial.rules, "验证详情 SHA-256  " + trial.digest);
-      if (quick) lines.push("数组结果 SHA-256  " + view.explain.report_sha256);
+      lines.push(...trial.rules, L("验证详情 SHA-256  ", "Verification SHA-256  ") + trial.digest);
+      if (quick) lines.push(L("数组结果 SHA-256  ", "Array result SHA-256  ") + view.explain.report_sha256);
     }
     if (!quick) {
       for (const [name, digest] of reportDigests(a)) lines.push(name + " SHA-256  " + digest);
-      lines.push("附件核验 SHA-256  " + a.attachments_sha256);
+      lines.push(L("附件核验 SHA-256  ", "Attachment check SHA-256  ") + a.attachments_sha256);
     }
     return lines.join("\n");
   }
@@ -1933,7 +1647,7 @@ function handoffJson(data) {
     $("command-paths").hidden = true;
     $("share-privacy").hidden = false;
     $("confirm-copy").disabled = false;
-    $("share-title").textContent = title + (sensitive ? " · 部分脱敏，可能含边带色值" : " · 脱敏预览");
+    $("share-title").textContent = title + (sensitive ? L(" · 部分脱敏，可能含边带色值", " · Partially redacted. May include measured border colors") : L(" · 脱敏预览", " · Redacted preview"));
     $("share-scope").textContent = scope;
     field.value = text;
     feedback.textContent = "";
@@ -1944,16 +1658,16 @@ function handoffJson(data) {
   // them from producer metadata, IDs, the URL or a report field.
   function recheckCommand() {
     const fields = [
-      ["--previous", "本轮报告", "previous/report.json"],
-      ["--suite", "原套件", "suite.json"],
-      ["--policy", "原策略", "policy.json"],
-      ["--ref", "原参考", "reference"],
-      ["--cand", "新候选", "new-candidate"],
+      ["--previous", L("本轮报告", "Current report"), "previous/report.json"],
+      ["--suite", L("原套件", "Original suite"), "suite.json"],
+      ["--policy", L("原策略", "Original policy"), "policy.json"],
+      ["--ref", L("原参考", "Original reference"), "reference"],
+      ["--cand", L("新候选", "New candidate"), "new-candidate"],
     ];
-    if (report.originals) fields.push(["--originals", "原 PNG", "originals"]);
-    fields.push(["--out", "新输出", "fresh-check"]);
-    previewCopy("", "按原条件复验。将首词 pixelaudit 换成已核验的程序路径，再填写示例路径并使用新候选跑次。命令含本机路径，请勿外发。", "");
-    $("share-title").textContent = "复制复验命令 · macOS / Linux";
+    if (report.originals) fields.push(["--originals", L("原 PNG", "Original PNG"), "originals"]);
+    fields.push(["--out", L("新输出", "New output"), "fresh-check"]);
+    previewCopy("", L("按原条件复验。将首词 pixelaudit 换成已核验的程序路径，再填写示例路径并使用新候选跑次。命令含本机路径，请勿外发。", "Recheck with the same settings. Replace pixelaudit with the trusted executable path, fill in paths and supply a fresh run. Keep the command private."), "");
+    $("share-title").textContent = L("复制复验命令 · macOS / Linux", "Copy recheck command · macOS / Linux");
     $("share-privacy").hidden = true;
     const paths = $("command-paths");
     paths.hidden = false;
@@ -1972,7 +1686,7 @@ function handoffJson(data) {
       const quote = (s) => "'" + (s.startsWith("-") ? "./" : "") + s.replaceAll("'", "'\\''") + "'";
       field.value = valid ? "pixelaudit recheck " + inputs.map(([flag, input]) => flag + " " + quote(input.value)).join(" ") +
         (view.explain ? " --explain" : "") : "";
-      feedback.textContent = valid ? "" : "请填写完整路径，避免控制字符。";
+      feedback.textContent = valid ? "" : L("请填写完整路径，避免控制字符。", "Enter complete paths without control characters.");
       $("confirm-copy").disabled = !valid;
     }
     refresh();
@@ -1998,10 +1712,10 @@ function handoffJson(data) {
       ...detail,
     };
     const title = selected_sample
-      ? "交接当前样本 #" + selected_sample
+      ? L("交接当前样本 #", "Handoff for sample #") + selected_sample
       : quick
-        ? "给 Agent 的 JSON"
-        : "整批摘要 · 给 Agent 的 JSON";
+        ? L("给 Agent 的 JSON", "Agent JSON")
+        : L("整批摘要 · 给 Agent 的 JSON", "Batch brief · Agent JSON");
     previewCopy(title, coverage, handoffJson(ordered), a.cases?.some((c) => c.explain?.padding?.regions));
   }
   $("close-share").onclick = () => dialog.close();
@@ -2009,19 +1723,20 @@ function handoffJson(data) {
     const text = field.value;
     try {
       await navigator.clipboard.writeText(text);
-      if (dialog.open && text === field.value) feedback.textContent = "已复制";
+      if (dialog.open && text === field.value) feedback.textContent = L("已复制", "Copied");
     } catch {
       if (!dialog.open || text !== field.value) return;
       field.focus();
       field.select();
-      feedback.textContent = "剪贴板不可用，已全选。请手动复制。";
+      feedback.textContent = L("剪贴板不可用，已全选。请手动复制。", "Clipboard unavailable. Copy the selected text manually.");
     }
   };
   function sampleStep(sample) {
+    if (EN) return nextCheck(report.cases[sample - 1]);
     const row = view.stageRows?.get(sample);
     const action = view.reviewRows?.get(sample)?.next_step;
     if (!row || row.current.status !== "PASS") return action;
-    return action + " 用独立已知答案分别复核两端输入。如果预测仍异常，再查模型输出、坐标还原和后处理。";
+    return action + L(" 用独立已知答案分别复核两端输入。如果预测仍异常，再查模型输出、坐标还原和后处理。", " Verify each input against an independent known answer. If results are still unexpected, check model outputs, coordinate mapping and postprocessing.");
   }
   function brief(c, sample) {
     dialog.close();
@@ -2034,25 +1749,26 @@ function handoffJson(data) {
       step =
         c.status === "PASS" || step === a.next_step
           ? a.next_step
-          : "整批  " + a.next_step + "\n当前样本  " + step;
-    const current = quick ? "本次数组核验" : "当前样本 #" + sample;
+          : L("整批  ", "Batch  ") + a.next_step + L("\n当前样本  ", "\nCurrent sample  ") + step;
+    const current = quick ? L("本次数组核验", "Array check") : L("当前样本 #", "Current sample #") + sample;
+    if (EN) step = nextCheck(c);
     let coverage = current;
     if (!quick) {
       const included = a.cases.some((item) => item.sample === sample);
       coverage = a.cases.length
-        ? "整批展开 " +
+        ? L("整批展开 ", "Shown in batch ") +
           a.cases.length +
-          " 例" +
-          (a.omitted_cases ? "，省略 " + a.omitted_cases : "") +
+          L(" 例", "") +
+          (a.omitted_cases ? L("，省略 ", ", omitted ") + a.omitted_cases : "") +
           " · #" +
           sample +
-          (included ? " 已展开" : " 未展开")
-        : "整批统计 · 无异常样本明细";
+          (included ? L(" 已展开", " shown") : L(" 未展开", " omitted"))
+        : L("整批统计 · 无异常样本明细", "Batch counts · No exception details");
     }
     if (guided)
-      coverage += quick ? " · 默认摘要不含试算，另可交接试算结果" : " · 整批摘要不含试算，可单例交接";
+      coverage += quick ? L(" · 默认摘要不含试算，另可交接试算结果", " · Default brief excludes trials. Trial results can be shared separately") : L(" · 整批摘要不含试算，可单例交接", " · Batch brief excludes trials. Use a sample handoff");
     else if (trial)
-      coverage += quick ? " · 含试算" : a.cases.length ? " · 仅含展开项试算" : " · 仅附试算 SHA-256";
+      coverage += quick ? L(" · 含试算", " · Includes trials") : a.cases.length ? L(" · 仅含展开项试算", " · Trials for shown items only") : L(" · 仅附试算 SHA-256", " · Trial SHA-256 only");
     $("coverage").textContent = "Agent · " + coverage;
     $("facts").replaceChildren(
       ...rows.map(([label, items]) => {
@@ -2060,8 +1776,8 @@ function handoffJson(data) {
         const link = (text, key) => {
           const value = btn(text, () => jump(key));
           value.dataset.stage = key;
-          value.title = "跳转至" + (quick ? "原始数组" : stageName[key]) + "详情";
-          value.setAttribute("aria-label", label + "，" + text + "，" + value.title);
+          value.title = L("跳转至", "Go to ") + (quick ? L("原始数组", "Raw arrays") : stageName[key]) + L("详情", "Details");
+          value.setAttribute("aria-label", label + L("，", ", ") + text + L("，", ", ") + value.title);
           return value;
         };
         for (const [text, key] of items) {
@@ -2077,28 +1793,28 @@ function handoffJson(data) {
     $("next-step").lastElementChild.textContent = step;
     renderTrials(trial);
     $("copy-summary").onclick = () =>
-      previewCopy("排查摘要", current, humanSummary(c, sample, rows, step, trial));
-    $("copy-agent").textContent = quick ? "复制给 Agent" : "复制整批摘要";
+      previewCopy(L("排查摘要", "Diagnostic summary"), current, humanSummary(c, sample, rows, step, trial));
+    $("copy-agent").textContent = quick ? L("复制给 Agent", "Copy for Agent") : L("复制整批摘要", "Copy batch brief");
     $("copy-agent").onclick = () => copyAgent(a, coverage);
     $("copy-sample").hidden = quick && !guided;
-    $("copy-sample").textContent = quick ? "交接试算结果" : "交接当前样本";
+    $("copy-sample").textContent = quick ? L("交接试算结果", "Share trial") : L("交接当前样本", "Share sample");
     $("copy-sample").onclick = quick
       ? guided
-        ? () => copyAgent({ ...a, ...view.handoffs[0] }, "本次数组核验 · 含 FP16 试算和验证详情摘要")
+        ? () => copyAgent({ ...a, ...view.handoffs[0] }, L("本次数组核验 · 含 FP16 试算和验证详情摘要", "Array check · Includes FP16 trial and detail digest"))
         : null
       : () => {
           const chosen = handoff(c);
           const scope =
-            "仅展开原报告样本 #" +
+            L("仅展开原报告样本 #", "Original sample #") +
             sample +
-            "，保留整批判定和附件统计。" +
-            (trial ? "含本例试算。" : "") +
-            (chosen.omitted_cases ? "另有 " + chosen.omitted_cases + " 个异常样本未展开。" : "");
+            L("，保留整批判定和附件统计。", ". Includes batch verdict and file counts. ") +
+            (trial ? L("含本例试算。", "Includes this sample's trial.") : "") +
+            (chosen.omitted_cases ? L("另有 ", "Plus ") + chosen.omitted_cases + L(" 个异常样本未展开。", " affected samples omitted.") : "");
           copyAgent({ ...a, ...chosen }, scope);
         };
   }
   let activePlot;
-  function inspect(key) {
+  function inspect(key, focusPeak = false) {
     activePlot?.abort();
     activePlot = new AbortController();
     active = key;
@@ -2108,33 +1824,33 @@ function handoffJson(data) {
       box = $("inspect");
     const seq = ++generation;
     const locator = view.answer2 ? {sample: String(sampleOf(c))} : {id: c.id};
-    const hash = "#" + new URLSearchParams({ scene: String(scene), ...locator, stage: key });
+    const hash = "#" + new URLSearchParams({ scene: String(scene), ...locator, stage: key, lang: EN ? "en" : "zh" });
     if (location.hash !== hash) history.replaceState(null, "", hash);
     [...$("steps").children].forEach((n, i) => n.setAttribute("aria-pressed", String(keyOrder[i] === key)));
-    const name = quick ? "原始数组" : stageName[key];
+    const name = quick ? L("原始数组", "Raw arrays") : stageName[key];
     const headline = div(
       "panel-title",
       div("row", dom("h2", "", name), badge(d.status)),
-      small(d.metrics ? "零基坐标  [x, y, c]" : "不进行逐元素相减"),
+      small(d.metrics ? L("零基坐标  [x, y, c]", "Zero-based [x, y, c]") : L("不进行逐元素相减", "No pointwise subtraction")),
     );
     box.replaceChildren(headline);
     if (!quick) {
       const stage = checksOf(c)[key], current = stageRow(c)?.current, full = current?.stages[key],
         notes = div(
           "stage-audit",
-          "附件  " + attachmentsAt(stage),
+          L("附件  ", "Attachments  ") + attachmentsAt(stage),
           dom(
             "span",
             "",
-            full ? "原位数值  " + relation(full.numeric) + " · " + semanticsText[full.semantics] :
-              stage.numeric === "UNAVAILABLE" ? "无可比数值" : "数值  " + numericLabel[stage.numeric],
+            full ? L("原位数值  ", "In-place values  ") + relation(full.numeric) + " · " + semanticsText[full.semantics] :
+              stage.numeric === "UNAVAILABLE" ? L("无可比数值", "No comparable values") : L("数值  ", "Values  ") + numericLabel[stage.numeric],
           ),
         );
       if ([stage.ref, stage.cand].some((entry) => entry.state === "FAILED")) notes.classList.add("failed");
       box.append(notes);
       if (full) {
-        const area = div("stage-context", dom("strong", "", "最终输入 " + current.final_input),
-          " · " + relation(current.stages.model_input.numeric) + "。跨阶段传播与模型效果未核。");
+        const area = div("stage-context", dom("strong", "", L("最终输入 ", "Final input ") + current.final_input),
+          " · " + relation(current.stages.model_input.numeric) + L("。跨阶段传播与模型效果未核。", ". Propagation and model effects unchecked."));
         for (const line of geometryLines(current)) area.append(div("", line));
         box.append(area);
       }
@@ -2147,23 +1863,23 @@ function handoffJson(data) {
       const warning = div("warning");
       const png = originalOf(c);
       if (png?.reason && png.reason !== "SOURCE_MISMATCH") {
-        warning.append(originalReasons[png.reason] + "。");
+        warning.append(originalReasons[png.reason] + L("。", ". "));
       } else if (d.codes.includes("SOURCE_MISMATCH")) {
-        warning.append("完整原件 SHA-256 不匹配。");
+        warning.append(L("完整原件 SHA-256 不匹配。", "Original SHA-256 mismatch. "));
         const src = contextOf(c)?.source_prefixes;
         if (src)
           warning.append(
-            "以下只列前缀，前缀相同不能证明同源。",
-            mono(["套件", "参考", "候选"].map((label, i) => label + " " + (src[i] || "缺项")).join("  ·  ")),
+            L("以下只列前缀，前缀相同不能证明同源。", "Prefixes only. Equal prefixes cannot verify a common source. "),
+            mono([L("套件", "Suite"), L("参考", "Reference"), L("候选", "Candidate")].map((label, i) => label + " " + (src[i] || L("缺项", "Missing"))).join("  ·  ")),
             dom("br", ""),
           );
       }
       for (const [side, label] of [
-        ["ref", "参考"],
-        ["cand", "候选"],
+        ["ref", L("参考", "Reference")],
+        ["cand", L("候选", "Candidate")],
       ])
-        if (d[side + "_codes"].includes("HASH")) warning.append(label + "端快照摘要不匹配。");
-      warning.append("缺少可核验的成对快照。仅保留各侧可独立确认的证据，未作两端数值比较。");
+        if (d[side + "_codes"].includes("HASH")) warning.append(label + L("端快照摘要不匹配。", " snapshot digest mismatch. "));
+      warning.append(L("缺少可核验的成对快照。仅保留各侧可独立确认的证据，未作两端数值比较。", "No verified pair. Independent findings are retained. Pairwise values were not compared."));
       box.append(warning);
     }
     const channels =
@@ -2172,8 +1888,8 @@ function handoffJson(data) {
       box.append(
         div(
           "channel-note",
-          "声明色序不同，参考 " + channels[0] + "，候选 " + channels[1] + "。",
-          d.metrics ? "按原始通道编号逐项比较，未重排数据。" : "",
+          L("声明色序不同，参考 ", "Declared channel order differs. Reference ") + channels[0] + L("，候选 ", ", candidate ") + channels[1] + L("。", ". "),
+          d.metrics ? L("按原始通道编号逐项比较，未重排数据。", "Compared by recorded channel index without reordering.") : "",
         ),
       );
     if (!quick && report.mode === "full" && key !== "decoded") box.append(measurements(c));
@@ -2189,24 +1905,24 @@ function handoffJson(data) {
       : featured?.jump;
     if (p?.spatial) box.append(profile(p.spatial, go));
     else if (d.metrics?.max_abs === 0) box.append(div("flat",
-      small(view.answer3 ? "原位最大绝对差为 0，未附行列分布。" : "各行、各列 MAE 均为 0。")));
+      small(view.answer3 ? L("原位最大绝对差为 0，未附行列分布。", "Max absolute error is zero. No row or column profile attached.") : L("各行、各列 MAE 均为 0。", "MAE is zero in every row and column."))));
     if (featured) {
       box.append(
         featured.box,
         div(
           "hint",
-          "已保留关键像素。需要完整预览时可增加 ",
+          L("已保留关键像素。需要完整预览时可增加 ", "Key pixels are available. For a larger preview, increase "),
           mono("--preview-budget-mib"),
-          quick ? "。" : "，或只预览 " + (view.showIds ? c.id : "样本 #" + sampleOf(c)) + "（--preview-case）。",
-          "单对原始数组上限 48 MiB。",
+          quick ? L("。", ". ") : L("，或只预览 ", ", or preview only ") + (view.showIds ? c.id : L("样本 #", "Sample #") + sampleOf(c)) + "（--preview-case）。",
+          L("单对原始数组上限 48 MiB。", "Raw input pair limit 48 MiB."),
         ),
       );
     } else if (p?.pixels) {
-      const mount = div("preview", small("正在解码本地数据…"));
+      const mount = div("preview", small(L("正在解码本地数据…", "Decoding local data…")));
       box.append(mount);
       renderPixels(mount, p, d, seq)
         .catch(() => {
-          mount.replaceChildren(div("warning", "当前浏览器无法解压预览，请使用现代浏览器离线打开。"));
+          mount.replaceChildren(div("warning", L("当前浏览器无法解压预览，请使用现代浏览器离线打开。", "Unable to unpack this preview. Use a modern browser offline.")));
           if (p.points?.length) {
             const fallback = keyPoints(p, channels);
             mount.append(fallback.box);
@@ -2217,6 +1933,12 @@ function handoffJson(data) {
           if (generation !== seq) return;
           locate = jump;
           if (pending) locate?.(pending);
+          if (focusPeak && d.metrics.max_at_xyc) {
+            locate?.(d.metrics.max_at_xyc);
+            const frame = mount.querySelector(".frame");
+            frame?.focus({preventScroll: true});
+            mount.scrollIntoView({block:"center"});
+          }
         });
     } else {
       const both = div("grid2");
@@ -2228,7 +1950,7 @@ function handoffJson(data) {
       if (p?.pixels && (d.ref_codes.length || d.cand_codes.length)) {
         const notes = ["ref", "cand"].map(
           (side) =>
-            (side === "ref" ? "参考" : "候选") +
+            (side === "ref" ? L("参考", "Reference") : L("候选", "Candidate")) +
             "  " +
             describeDeclaration(c, key, side) +
             "  " +
@@ -2242,24 +1964,24 @@ function handoffJson(data) {
         div(
           "hint",
           report.mode === "input"
-            ? "仅查输入策略不判断上游阶段。"
-            : "缺少一侧或双方可选的缩放快照，此阶段未参与判定。",
+            ? L("仅查输入策略不判断上游阶段。", "Input-only policy excludes upstream stages.")
+            : L("缺少一侧或双方可选的缩放快照，此阶段未参与判定。", "Optional resize missing on one or both sides. Stage skipped."),
         ),
       );
     else if (d.metrics && !p?.pixels && !featured)
       box.append(
         div(
           "hint",
-          p?.first ? "首次超差 " + point(p.first) + "。" : "",
-          view.preview.local ? "当前为无图示意。可尝试 " : "当前为无图示意。使用 ",
+          p?.first ? L("首次超差 ", "First breach ") + point(p.first) + L("。", ". ") : "",
+          view.preview.local ? L("当前为无图示意。可尝试 ", "Diagram only. For pixels, try ") : L("当前为无图示意。使用 ", "Diagram only. Use "),
           mono(
             view.preview.local
               ? quick
                 ? "--preview-budget-mib 12"
-                : "--preview local --preview-case " + (view.showIds ? c.id : "<本地样本 ID>")
+                : "--preview local --preview-case " + (view.showIds ? c.id : L("<本地样本 ID>", "<local sample ID>"))
               : "--preview local",
           ),
-          " 生成可取点的本地报告。单对原始数组上限 48 MiB。",
+          L(" 生成可取点的本地报告。单对原始数组上限 48 MiB。", " to inspect local pixels. Limit 48 MiB per input pair."),
         ),
       );
     else if (
@@ -2270,21 +1992,21 @@ function handoffJson(data) {
       d.cand_shape &&
       dims(d.ref_shape) !== dims(d.cand_shape)
     )
-      box.append(div("hint", "两端形状不同，无法在同一坐标系逐点比较。保留原始尺寸，未做广播或拉伸。"));
+      box.append(div("hint", L("两端形状不同，无法在同一坐标系逐点比较。保留原始尺寸，未做广播或拉伸。", "Different shapes cannot be subtracted in place. Neither side was broadcast or stretched.")));
     guidance(c, key, p);
   }
   function profile(s, onJump) {
     const grid = div("grid2 profiles");
     for (const [name, axis, letter] of [
-      ["行 MAE", s.row, "y"],
-      ["列 MAE", s.column, "x"],
+      [L("行 MAE", "Row MAE"), s.row, "y"],
+      [L("列 MAE", "Column MAE"), s.column, "x"],
     ]) {
       const card = div(
         "axis",
         div(
           "row",
           dom("strong", "", name),
-          mono("峰值 " + fmt(axis.max) + " · " + letter + " = " + axis.index),
+          mono(L("峰值 ", "Peak ") + fmt(axis.max) + " · " + letter + " = " + axis.index),
         ),
       );
       const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -2294,7 +2016,7 @@ function handoffJson(data) {
       svg.setAttribute("role", "img");
       svg.setAttribute(
         "aria-label",
-        name + "，" + axis.len + " 个位置，最高值 " + axis.max + " 位于 " + axis.index,
+        name + L("，", ", ") + axis.len + L(" 个位置，最高值 ", " positions, peak ") + axis.max + L(" 位于 ", " at ") + axis.index,
       );
       path.setAttribute(
         "d",
@@ -2308,11 +2030,11 @@ function handoffJson(data) {
     }
     const info = div("spatial", grid);
     const note =
-      "各轴独立缩放，每格保留区间峰值。完整数值见 " +
-      (quick ? "导出 JSON 的 analysis" : "配套 analysis.json") +
-      "。" + (view.answer3 ? "行列分布仅供本地查看，inspect 未核。" : "");
+      L("各轴独立缩放，每格保留区间峰值。完整数值见 ", "Each axis is scaled independently. Each bin shows its peak. Full values in ") +
+      (quick ? L("导出 JSON 的 analysis", "exported JSON, analysis") : L("配套 analysis.json", "companion analysis.json")) +
+      L("。", ". ") + (view.answer3 ? L("行列分布仅供本地查看，inspect 未核。", "The profiles are for local viewing. Inspect does not verify them.") : "");
     if (!s.region_count) {
-      info.append(small(note + "没有超过容差的连通区域。"));
+      info.append(small(note + L("没有超过容差的连通区域。", "No connected region exceeds tolerance.")));
       return info;
     }
     const regions = dom("details", "regions");
@@ -2320,12 +2042,12 @@ function handoffJson(data) {
     const summary = dom(
       "summary",
       "",
-      "超差区域 " + count(s.region_count) + " 个",
-      mono("最高峰 " + point(first.max_at_xyc) + " · " + count(first.different_pixels) + " px"),
+      L("超差区域 ", "Regions over tolerance ") + count(s.region_count) + L(" 个", " total"),
+      mono(L("最高峰 ", "Highest peak ") + point(first.max_at_xyc) + " · " + count(first.different_pixels) + " px"),
     );
     regions.append(
       summary,
-      small(note + "仅超差像素按八邻域连通。按超差峰值排列，列出前 " + s.regions.length + " 个区域。"),
+      small(note + L("仅超差像素按八邻域连通。按超差峰值排列，列出前 ", "Eight-neighbor connectivity on pixels over tolerance. Ranked by peak breach. Showing ") + s.regions.length + L(" 个区域。", " regions.")),
     );
     s.regions.forEach((r, i) => {
       const [x, y, x1, y1] = r.bbox_xyxy;
@@ -2333,12 +2055,12 @@ function handoffJson(data) {
         "region",
         div(
           "",
-          dom("strong", "", "区域 " + (i + 1) + " · " + count(r.different_pixels) + " px"),
+          dom("strong", "", L("区域 ", "Region ") + (i + 1) + " · " + count(r.different_pixels) + " px"),
           mono("x [" + x + ", " + x1 + ")  y [" + y + ", " + y1 + ")"),
         ),
-        div("", small("峰值 " + fmt(r.max_abs)), mono(point(r.max_at_xyc))),
+        div("", small(L("峰值 ", "Peak ") + fmt(r.max_abs)), mono(point(r.max_at_xyc))),
       );
-      if (onJump) entry.append(btn("定位峰值", () => onJump(r.max_at_xyc)));
+      if (onJump) entry.append(btn(L("定位峰值", "Locate peak"), () => onJump(r.max_at_xyc)));
       regions.append(entry);
     });
     info.append(regions);
@@ -2349,11 +2071,11 @@ function handoffJson(data) {
   }
   function channelLabel(channels, index) {
     const suffix = differentOrders(channels)
-      ? " · 参考 " + channels[0][index] + " / 候选 " + channels[1][index]
+      ? L(" · 参考 ", " · Reference ") + channels[0][index] + L(" / 候选 ", " / Candidate ") + channels[1][index]
       : channels?.[0]
         ? " · " + channels[0][index]
         : "";
-    return "通道 " + index + suffix;
+    return L("通道 ", "Channel ") + index + suffix;
   }
   function readingsText(a, b, channels) {
     // Six significant digits can hide an actual one-ULP difference. Nine
@@ -2361,13 +2083,13 @@ function handoffJson(data) {
     const display = (v, i) =>
       a[i] !== b[i] && fmt(a[i]) === fmt(b[i]) ? Number(v.toPrecision(9)).toString() : fmt(v);
     const mismatch = differentOrders(channels);
-    const ref = mismatch ? "参考 " + channels[0] : "参考",
-      cand = mismatch ? "候选 " + channels[1] : "候选";
+    const ref = mismatch ? L("参考 ", "Reference ") + channels[0] : L("参考", "Reference"),
+      cand = mismatch ? L("候选 ", "Candidate ") + channels[1] : L("候选", "Candidate");
     const text = mono(
       [
         ref + "  " + a.map(display).join("   "),
         cand + "  " + b.map(display).join("   "),
-        (mismatch ? "候选 − 参考  " : "差值  ") + b.map((v, c) => fmt(v - a[c])).join("   "),
+        (mismatch ? L("候选 − 参考  ", "Candidate − Reference  ") : L("差值  ", "Delta  ")) + b.map((v, c) => fmt(v - a[c])).join("   "),
       ].join("\n"),
     );
     text.title = ref + " " + a.join(", ") + "\n" + cand + " " + b.join(", ");
@@ -2386,7 +2108,7 @@ function handoffJson(data) {
         div(
           "",
           small(
-            (differentOrders(channels) ? channelLabel(channels, v.at[2]) : "原始通道顺序") +
+            (differentOrders(channels) ? channelLabel(channels, v.at[2]) : L("原始通道顺序", "Original channel order")) +
               " · " +
               point(v.at),
           ),
@@ -2411,12 +2133,12 @@ function handoffJson(data) {
     const item = (name, value, detail) => div("metric", small(name), dom("strong", "", value), small(detail));
     return div(
       "quant",
-      item("超差像素", count(m.different_pixels), total ? "共 " + count(total) + " px" : "按三通道合并"),
-      item("超差标量", count(m.different_elements), total ? "共 " + count(total * 3) + " 个" : "逐元素"),
-      item("最大绝对误差", fmt(m.max_abs), point(m.max_at_xyc)),
-      item("平均绝对误差", fmt(m.mean_abs), "全部标量"),
-      item("P99.9", s ? fmt(s.p999_abs) : view.answer3 ? "未附" : "0", "绝对差 · 最近秩"),
-      item("超差区域", s ? count(s.region_count) : view.answer3 ? "未附" : "0", "八邻域"),
+      item(L("超差像素", "Pixels over tolerance"), count(m.different_pixels), total ? L("共 ", "Total ") + count(total) + " px" : L("按三通道合并", "Across three channels")),
+      item(L("超差标量", "Scalars over tolerance"), count(m.different_elements), total ? L("共 ", "Total ") + count(total * 3) + L(" 个", " total") : L("逐元素", "Per element")),
+      item(L("最大绝对误差", "Max absolute error"), fmt(m.max_abs), point(m.max_at_xyc)),
+      item(L("平均绝对误差", "Mean absolute error"), fmt(m.mean_abs), L("全部标量", "All scalars")),
+      item("P99.9", s ? fmt(s.p999_abs) : view.answer3 ? L("未附", "Unavailable") : "0", L("绝对差 · 最近秩", "Absolute error · nearest rank")),
+      item(L("超差区域", "Affected regions"), s ? count(s.region_count) : view.answer3 ? L("未附", "Unavailable") : "0", L("八邻域", "8-connected")),
     );
   }
   // Show the recorded letterbox geometry independently of the pixel budget.
@@ -2432,32 +2154,32 @@ function handoffJson(data) {
   function measurements(c) {
     const body = dom("tbody", "");
     for (const side of ["ref", "cand"]) {
-      const title = side === "ref" ? "参考" : "候选",
+      const title = side === "ref" ? L("参考", "Reference") : L("候选", "Candidate"),
         geo = c[side + "_geometry"],
         invalid = c.stages.letterbox[side + "_codes"].includes("GEOMETRY_INVALID");
       const row = dom("tr", "");
       const disputed = disputedGeometry(c, side);
       if (!geo || geo.evidence === "derived" || invalid || disputed) {
         const message = disputed
-          ? "关联证据未核实"
+          ? L("关联证据未核实", "Linked evidence unverified")
           : !geo
-            ? "缺少实测记录"
+            ? L("缺少实测记录", "Measurement missing")
             : invalid
-              ? "记录与数组尺寸矛盾"
-              : "仅有推算值，缺少实测记录";
+              ? L("记录与数组尺寸矛盾", "Record contradicts array dimensions")
+              : L("仅有推算值，缺少实测记录", "Derived only. No actual measurement");
         const cell = dom("td", "", message);
         cell.colSpan = 5;
         row.append(dom("th", "", title), cell);
       } else {
         row.append(
-          dom("th", "", title + (geo.evidence === "observed" ? " · 自报" : " · 合成")),
+          dom("th", "", title + (geo.evidence === "observed" ? L(" · 自报", " · Self-reported") : L(" · 合成", " · Synthetic"))),
           dom("td", "", dims(geo.resized_wh)),
           ...geo.pad_ltrb.map((n) => dom("td", "", String(n))),
         );
       }
       body.append(row);
     }
-    const headings = ["补边 · px", "缩放宽×高", "左", "上", "右", "下"];
+    const headings = [L("补边 · px", "Padding · px"), L("缩放宽×高", "Resize W × H"), L("左", "Left"), L("上", "Top"), L("右", "Right"), L("下", "Bottom")];
     return dom(
       "table",
       "measurements",
@@ -2471,24 +2193,24 @@ function handoffJson(data) {
       shape = d[side + "_shape"],
       geo = c[side + "_geometry"];
     const wh = dimensions(shape, key, side),
-      title = ref ? "参考" : "候选";
+      title = ref ? L("参考", "Reference") : L("候选", "Candidate");
     const block = div(
       "geometry " + (ref ? "left" : "right"),
       div("leg", title + (quick ? "" : " · " + report[side + "_id"])),
     );
     const codes = d[side + "_codes"];
     if (shape && unverified(c, key, side)) {
-      const note = codes.includes("SOURCE_MISMATCH") ? "原件不符，与本样本的关联未核实" : "声明未核实";
+      const note = codes.includes("SOURCE_MISMATCH") ? L("原件不符，与本样本的关联未核实", "Source mismatch. Sample link unverified") : L("声明未核实", "Declaration unverified");
       block.append(div("missing", note), small(codes.join("  ")));
       return block;
     }
     if (!shape) {
-      block.append(div("missing", "未采集"), small(codes.join("  ")));
+      block.append(div("missing", L("未采集", "Not captured")), small(codes.join("  ")));
       return block;
     }
     block.append(
       div("geom-title", dims(shape)),
-      small(quick ? report[side + "_layout"] : "声明 " + describeDeclaration(c, key, side)),
+      small(quick ? report[side + "_layout"] : L("声明 ", "Declared ") + describeDeclaration(c, key, side)),
     );
     const known =
       geo &&
@@ -2500,7 +2222,7 @@ function handoffJson(data) {
       !codes.includes("ABI") &&
       (key !== "model_input" || dims(wh) === dims(report.policy.target_wh));
     if (!wh || codes.includes("ABI")) {
-      block.append(div("missing", "无法确认坐标系"), small(codes.join("  ")));
+      block.append(div("missing", L("无法确认坐标系", "Coordinate system unknown")), small(codes.join("  ")));
       return block;
     }
     let [w, h] = wh;
@@ -2528,10 +2250,10 @@ function handoffJson(data) {
     };
     if (known) {
       place("content", l, t, cw, ch, Math.min(cw, ch) / Math.max(w, h) > 0.24 ? dims([cw, ch]) : "");
-      if (t / h > 0.13) place("pad", 0, 0, w, t, "上 " + t);
-      if (b / h > 0.13) place("pad", 0, t + ch, w, b, "下 " + b);
-      if (l / w > 0.15) place("pad", 0, 0, l, h, "左 " + l);
-      if (r / w > 0.15) place("pad", l + cw, 0, r, h, "右 " + r);
+      if (t / h > 0.13) place("pad", 0, 0, w, t, L("上 ", "Top ") + t);
+      if (b / h > 0.13) place("pad", 0, t + ch, w, b, L("下 ", "Bottom ") + b);
+      if (l / w > 0.15) place("pad", 0, 0, l, h, L("左 ", "Left ") + l);
+      if (r / w > 0.15) place("pad", l + cw, 0, r, h, L("右 ", "Right ") + r);
       const other = c[ref ? "cand_geometry" : "ref_geometry"];
       if (
         other &&
@@ -2547,7 +2269,7 @@ function handoffJson(data) {
         if (ox !== l) place("bound", l, t, 1, ch, "");
       }
       block.append(
-        div("grid-label", "画布 " + dims([w, h]) + " · 内容 " + dims([cw, ch])),
+        div("grid-label", L("画布 ", "Canvas ") + dims([w, h]) + L(" · 内容 ", " · Content ") + dims([cw, ch])),
         div("small", "x [" + l + ", " + (l + cw) + ")   y [" + t + ", " + (t + ch) + ")"),
       );
     } else {
@@ -2562,8 +2284,8 @@ function handoffJson(data) {
         chart.append(dot);
       } else chart.append(dom("strong", "", dims(wh)));
       block.append(
-        div("grid-label", at ? "最大差位置 " + point(at) : "数组范围 " + dims(wh)),
-        div("small", first ? "首次超差 " + point(first) : "坐标示意 · 不含像素"),
+        div("grid-label", at ? L("最大差位置 ", "Peak location ") + point(at) : L("数组范围 ", "Array bounds ") + dims(wh)),
+        div("small", first ? L("首次超差 ", "First breach ") + point(first) : L("坐标示意 · 不含像素", "Diagram · No pixels")),
       );
     }
     if (codes.length) block.append(div("codes", ...codes.map(mono)));
@@ -2578,34 +2300,34 @@ function handoffJson(data) {
     for (const side of ["ref", "cand"]) {
       const items = [];
       if ((!declaredOnly && check[side].state === "ABSENT") || check[side].reason === "MISSING")
-        items.push(stageName[key] + "快照");
-      if (missingGeometry(c, key, side)) items.push("实测缩放尺寸和四边距");
-      if (items.length) missing.push(sides[side] + "端的" + items.join("、"));
+        items.push(stageName[key] + L("快照", "Snapshot·"));
+      if (missingGeometry(c, key, side)) items.push(L("实测缩放尺寸和四边距", "measured resize and four margins"));
+      if (items.length) missing.push(sides[side] + L("端的", " ") + items.join(L("、", ", ")));
     }
-    if (!missing.length) return "核对两端附件状态及采集清单，保留可独立核实的证据。";
+    if (!missing.length) return L("核对两端附件状态及采集清单，保留可独立核实的证据。", "Check attachments and capture manifests on both sides. Preserve independent findings.");
     if (declaredOnly)
-      return "找回清单中已声明的" + missing.join("、") + "，核对附件摘要。本次不判断上游数值。";
+      return L("找回清单中已声明的", "Recover the declared ") + missing.join(L("、", ", ")) + L("，核对附件摘要。本次不判断上游数值。", " and verify file digests. Upstream values are out of scope.");
     return (
-      "核对并补采" +
-      missing.join("，") +
-      (key === "resized" ? "，覆盖范围变化后新建基线。" : "，保留其余实测证据后重跑。")
+      L("核对并补采", "Verify and recapture ") +
+      missing.join(L("，", ", ")) +
+      (key === "resized" ? L("，覆盖范围变化后新建基线。", ". Start a new baseline if coverage changes.") : L("，保留其余实测证据后重跑。", ". Keep the other measurements and retry."))
     );
   }
   function valueAdvice(c, key) {
-    if (quick) return "核对两份数组的采集位置、物理通道顺序和数值范围，再用同一输入复验。";
+    if (quick) return L("核对两份数组的采集位置、物理通道顺序和数值范围，再用同一输入复验。", "Check capture points, channel order and value ranges. Recheck on the same input.");
     if (report.mode === "input")
-      return "仅查输入未判定上游阶段。若需定位，请用完整策略比较解码、缩放和补边结果。";
-    if (key === "decoded") return "核对 PNG 解码路径和第一处异常像素的通道顺序。";
+      return L("仅查输入未判定上游阶段。若需定位，请用完整策略比较解码、缩放和补边结果。", "Input only. Compare decoding, resizing and padding under the full policy to trace differences.");
+    if (key === "decoded") return L("核对 PNG 解码路径和第一处异常像素的通道顺序。", "Check PNG decoding and channel order at the first differing pixel.");
     for (const prior of keyOrder.slice(0, keyOrder.indexOf(key))) {
       const d = c.stages[prior];
       if (d.codes.includes("MISSING")) return missingEvidence(c, prior);
-      if (d.status === "INCOMPLETE") return "先核对" + stageName[prior] + "的证据缺口，再沿处理顺序复验。";
-      if (d.status === "DIFF") return "先复核" + stageName[prior] + "的差异，再用同一输入追踪到当前阶段。";
+      if (d.status === "INCOMPLETE") return L("先核对", "Check missing evidence at ") + stageName[prior] + L("的证据缺口，再沿处理顺序复验。", " first. Recheck stages in order.");
+      if (d.status === "DIFF") return L("先复核", "Check the difference at ") + stageName[prior] + L("的差异，再用同一输入追踪到当前阶段。", " first. Trace the same input to this stage.");
     }
-    if (key === "resized") return "固定缩放尺寸，使用斜边和周期纹理对照插值设置。";
-    if (c.stages.resized.status === "SKIP") return "如需核对缩放阶段，可" + missingEvidence(c, "resized");
-    if (key === "letterbox") return "缩放结果已通过。分别检查画布的填充值和有效内容的复制位置。";
-    return "补边画布已通过。核对送入模型前的通道顺序、归一化系数和张量打包方式。";
+    if (key === "resized") return L("固定缩放尺寸，使用斜边和周期纹理对照插值设置。", "Hold size constant. Compare interpolation using slanted edges and periodic textures.");
+    if (c.stages.resized.status === "SKIP") return L("如需核对缩放阶段，可", "To check resizing, ") + missingEvidence(c, "resized");
+    if (key === "letterbox") return L("缩放结果已通过。分别检查画布的填充值和有效内容的复制位置。", "Resize passed. Check fill values and where content is placed on the canvas.");
+    return L("补边画布已通过。核对送入模型前的通道顺序、归一化系数和张量打包方式。", " Padding passed. Check channel order, normalization and tensor layout before inference.");
   }
   function guidance(c, key, p) {
     const d = c.stages[key],
@@ -2617,135 +2339,135 @@ function handoffJson(data) {
       next = "";
     const a = dimensions(d.ref_shape, key, "ref"),
       b = dimensions(d.cand_shape, key, "cand");
-    const stage = quick ? "数组" : stageName[key];
+    const stage = quick ? L("数组", "Array") : stageName[key];
     if (d.status === "PASS") {
       seen =
         stage +
-        "在本次规则下通过。" +
-        (m && m.max_abs ? "仍有非零残差，最大值为 " + fmt(m.max_abs) + "。" : "");
-      limit = "相同数值无法单独证明通道语义。预处理一致也不能证明预测一致。";
-      next = "增加非灰阶对照。若预测仍不一致，用相同输入回放两端，检查模型图、精度和后处理。";
+        L("在本次规则下通过。", " Passed under this policy.") +
+        (m && m.max_abs ? L("仍有非零残差，最大值为 ", "Nonzero residuals remain, maximum ") + fmt(m.max_abs) + L("。", ". ") : "");
+      limit = L("相同数值无法单独证明通道语义。预处理一致也不能证明预测一致。", "Equal values alone cannot establish channel semantics. Equal preprocessing cannot guarantee matching predictions.");
+      next = L("增加非灰阶对照。若预测仍不一致，用相同输入回放两端，检查模型图、精度和后处理。", "Add a color control. If predictions differ, replay identical inputs and check model graphs, precision and postprocessing.");
     } else if (d.status === "SKIP") {
-      seen = "此处没有参与本次比较。";
-      limit = "不能确定这一步是否一致。";
+      seen = L("此处没有参与本次比较。", "This stage was skipped.");
+      limit = L("不能确定这一步是否一致。", "Agreement at this stage is unknown.");
       next =
         report.mode === "input"
-          ? "若需定位上游，请先核对已有记录，按完整策略补齐缺项。"
+          ? L("若需定位上游，请先核对已有记录，按完整策略补齐缺项。", "Check existing records and supply missing stages for a full comparison.")
           : missingEvidence(c, key);
     } else if (d.status === "INCOMPLETE") {
       const who = ["ref", "cand"]
         .filter((s) => d[s + "_codes"].length)
-        .map((s) => (s === "ref" ? "参考" : "候选") + "端 " + d[s + "_codes"].join("、"))
-        .join("，");
+        .map((s) => (s === "ref" ? L("参考", "Reference") : L("候选", "Candidate")) + L("端 ", " side ") + d[s + "_codes"].join(L("、", ", ")))
+        .join(L("，", ", "));
       seen =
         stage +
-        "证据不足。" +
+        L("证据不足。", " Incomplete evidence.") +
         who +
-        (c.first_diff ? "。最早已确认差异在" + stageName[c.first_diff] + "。" : "。");
-      limit = "无法据此确认阶段一致或排除其他原因。";
+        (c.first_diff ? L("。最早已确认差异在", ". Earliest confirmed difference at ") + stageName[c.first_diff] + L("。", ". ") : L("。", ". "));
+      limit = L("无法据此确认阶段一致或排除其他原因。", "Agreement is unknown and other causes remain possible.");
       next = code("SOURCE_MISMATCH")
-        ? "核对原件与套件的绑定，重新采集" +
+        ? L("核对原件与套件的绑定，重新采集", "Verify source binding and recapture ") +
           ["ref", "cand"]
             .filter((side) => d[side + "_codes"].includes("SOURCE_MISMATCH"))
-            .map((side) => sides[side] + "端")
-            .join("和") +
-          "的同源记录。保留其他独立成立的差异。"
+            .map((side) => sides[side] + L("端", " side"))
+            .join(L("和", " and ")) +
+          L("的同源记录。保留其他独立成立的差异。", " from the same original. Retain other independent findings.")
         : code("GEOMETRY_INVALID")
-          ? "核对实际缩放尺寸与左、上、右、下边距之和是否等于画布。"
+          ? L("核对实际缩放尺寸与左、上、右、下边距之和是否等于画布。", "Check that resize dimensions plus left, top, right and bottom margins match the canvas. ")
           : code("MISSING")
             ? missingEvidence(c, key)
-            : "核对文件、采集清单和数组摘要，使用完整的新采集目录重跑。";
+            : L("核对文件、采集清单和数组摘要，使用完整的新采集目录重跑。", "Check files, manifests and array digests. Retry in a new capture directory.");
     } else {
       if (code("ABI")) {
         seen = quick
-          ? "两份数组的类型或物理布局不同。"
-          : "参考声明 " +
+          ? L("两份数组的类型或物理布局不同。", "Types or physical layouts differ.")
+          : L("参考声明 ", "Reference declares ") +
             describeDeclaration(c, key, "ref") +
-            "，候选声明 " +
+            L("，候选声明 ", ", candidate declares ") +
             describeDeclaration(c, key, "cand") +
-            "。本阶段要求 " +
-            (key === "model_input" ? "float32 · NCHW · RGB。" : "uint8 · HWC · BGR。");
-        limit = "即使数值接近，也不能自动转换为通过。";
-        next = "确认 CPU 入口的物理排列和声明，用非对称彩色色卡复核。";
+            L("。本阶段要求 ", ". This stage requires ") +
+            (key === "model_input" ? L("float32 · NCHW · RGB。", "float32 · NCHW · RGB.") : L("uint8 · HWC · BGR。", "uint8 · HWC · BGR."));
+        limit = L("即使数值接近，也不能自动转换为通过。", "Similar values cannot waive a rule violation.");
+        next = L("确认 CPU 入口的物理排列和声明，用非对称彩色色卡复核。", "Check actual CPU layout and declarations with an asymmetric color chart.");
       } else if (code("SHAPE") && dims(d.ref_shape) === dims(d.cand_shape)) {
         const expected = key === "decoded" ? contextOf(c)?.wh : report.policy.target_wh;
-        seen = "两端形状相同，但均不符合约定。实际宽高 " + dims(a) + "，要求 " + dims(expected) + "。";
-        limit = "两端相互一致不能代替尺寸检查。";
+        seen = L("两端形状相同，但均不符合约定。实际宽高 ", "Shapes match each other but violate the rule. Actual dimensions ") + dims(a) + L("，要求 ", ", expected ") + dims(expected) + L("。", ". ");
+        limit = L("两端相互一致不能代替尺寸检查。", "Agreement cannot substitute for checking size.");
         next =
           key === "decoded"
-            ? "核实原始 PNG 尺寸与清单，确认采集点位于解码后。"
-            : "检查运行期的目标画布与自动矩形补边设置，保持原策略重采。";
+            ? L("核实原始 PNG 尺寸与清单，确认采集点位于解码后。", "Verify original PNG dimensions and the manifest. Confirm capture immediately after decoding. ")
+            : L("检查运行期的目标画布与自动矩形补边设置，保持原策略重采。", "Check the runtime canvas and automatic rectangular padding. Retain the policy and recapture.");
       } else if (code("SHAPE")) {
-        seen = stage + "形状不同，参考 " + dims(d.ref_shape) + "，候选 " + dims(d.cand_shape) + "。";
+        seen = stage + L("形状不同，参考 ", "Shapes differ. Reference ") + dims(d.ref_shape) + L("，候选 ", ", candidate ") + dims(d.cand_shape) + L("。", ". ");
         if (a && b && !code("ABI") && a[0] === b[0] && a[1] !== b[1])
-          seen += "高度相差 " + Math.abs(a[1] - b[1]) + " px。";
-        limit = "仅凭尺寸无法区分目标尺寸取整、裁剪或自动矩形补边。";
+          seen += L("高度相差 ", "Height differs by ") + Math.abs(a[1] - b[1]) + L(" px。", " px.");
+        limit = L("仅凭尺寸无法区分目标尺寸取整、裁剪或自动矩形补边。", "Size alone cannot distinguish rounding, cropping or automatic padding.");
         next =
           key === "resized"
-            ? "先核对两端传入 resize 的目标尺寸和取整规则。只改一个设置，重新采集并复验。"
-            : "核对采集位置、通道轴和生效的目标画布，再按原始形状重采。";
+            ? L("先核对两端传入 resize 的目标尺寸和取整规则。只改一个设置，重新采集并复验。", "Check resize arguments and rounding first. Change one setting, recapture and recheck.")
+            : L("核对采集位置、通道轴和生效的目标画布，再按原始形状重采。", "Check capture points, channel axes and the actual canvas. Recapture without reshaping.");
       } else if (code("GEOMETRY")) {
         seen =
-          "两端有效内容范围不同。" +
-          (m?.different_pixels === 0 ? "即使像素全部相同，几何检查仍不通过。" : "");
-        limit = "内容尺寸和边距分配需要分别核查。";
-        next = "固定缩放结果，对照四边实测值。剩余边距为奇数时，检查多出的 1 px 分到哪一侧。";
+          L("两端有效内容范围不同。", "Valid content areas differ.") +
+          (m?.different_pixels === 0 ? L("即使像素全部相同，几何检查仍不通过。", "Geometry can fail even if all pixels match.") : "");
+        limit = L("内容尺寸和边距分配需要分别核查。", "Check content size and margin allocation separately.");
+        next = L("固定缩放结果，对照四边实测值。剩余边距为奇数时，检查多出的 1 px 分到哪一侧。", "Hold the resize fixed and compare measured margins. For odd padding, check which side receives the extra pixel.");
       } else if (code("NONFINITE")) {
-        seen = "检测到 NaN 或无穷值，未生成数值指标。";
-        limit = "无法对非有限值进行可靠误差排序。";
-        next = "逐段检查除数、类型转换和输入初始化。用有限值重新采集。";
+        seen = L("检测到 NaN 或无穷值，未生成数值指标。", "NaN or infinity detected. Metrics unavailable.");
+        limit = L("无法对非有限值进行可靠误差排序。", "Nonfinite values preclude reliable error ranking.");
+        next = L("逐段检查除数、类型转换和输入初始化。用有限值重新采集。", "Check divisors, casts and initialization. Recapture finite inputs.");
       } else if (code("RANGE")) {
-        seen = "模型输入存在 [0, 1] 以外的值。";
-        limit = "超出值域本身无法说明是哪一步归一化引起。";
-        next = "核对实际送入的 dtype、缩放系数和偏移量，检查打包前后的值。";
+        seen = L("模型输入存在 [0, 1] 以外的值。", "Model input includes values outside [0, 1].");
+        limit = L("超出值域本身无法说明是哪一步归一化引起。", "Range violations alone cannot identify the responsible normalization step.");
+        next = L("核对实际送入的 dtype、缩放系数和偏移量，检查打包前后的值。", "Check the actual dtype, scale and offset. Inspect values before and after packing.");
       } else {
         seen =
           stage +
-          "有 " +
+          L("有 ", " Found ") +
           count(m?.different_pixels || 0) +
-          " 个像素超差。" +
-          (p?.first ? "首次出现在 " + point(p.first) + "。" : "");
-        limit = "差异位置不能单独确定缩放、色序或归一化的代码原因。";
+          L(" 个像素超差。", " pixels over tolerance.") +
+          (p?.first ? L("首次出现在 ", "First at ") + point(p.first) + L("。", ". ") : "");
+        limit = L("差异位置不能单独确定缩放、色序或归一化的代码原因。", "Coordinates alone cannot establish the cause in resize, color order or normalization code.");
         next = valueAdvice(c, key);
       }
     }
     if (!quick && c.first_diff === "resized" && d.status === "DIFF" && key !== "resized")
-      next = "先复核最早出现差异的缩放阶段。固定两端 resize 的实际目标尺寸，再核对后续阶段。";
+      next = L("先复核最早出现差异的缩放阶段。固定两端 resize 的实际目标尺寸，再核对后续阶段。", "Inspect the first resize discrepancy. Fix both actual target sizes before checking later stages.");
     if (!quick && c.first_diff && d.status !== "INCOMPLETE")
       seen +=
-        " 最早已确认差异在" +
+        L(" 最早已确认差异在", " Earliest confirmed difference at ") +
         stageName[c.first_diff] +
-        "，此前" +
+        L("，此前", ", upstream ") +
         (c.last_match_before
-          ? "最后通过的位置是" + stageName[c.last_match_before] + "。"
-          : "没有已通过的对照点。");
+          ? L("最后通过的位置是", "Last pass at ") + stageName[c.last_match_before] + L("。", ". ")
+          : L("没有已通过的对照点。", "No passing control."));
     if (!quick && key === "resized" && code("SHAPE") && report.policy.target_wh.every((n) => n === 640)) {
       next += view.explain
         ? " " + roundingProbe
-        : " 若已确认居中等比、无裁剪且关闭 auto，可运行 pixelaudit probe rounding -o probe.png，实测内容高度后再选择下一张。";
+        : L(" 若已确认居中等比、无裁剪且关闭 auto，可运行 pixelaudit probe rounding -o probe.png，实测内容高度后再选择下一张。", " If centered and proportional with no crop and auto disabled, run pixelaudit probe rounding -o probe.png. Measure content height before choosing another probe.");
     }
     if (quick && report.compatible_candidate_orders?.length) {
       const trials = report.compatible_candidate_orders.map((order) => "[" + order.join(", ") + "]");
       limit =
-        "按 " +
-        trials.join(" 或 ") +
-        " 重排候选通道后，所有值都在原容差内。试算无法确定真实色序或哪一端有误。原始判定仍为超差。";
+        L("按 ", "Candidate orders ") +
+        trials.join(L(" 或 ", " or ")) +
+        L(" 重排候选通道后，所有值都在原容差内。试算无法确定真实色序或哪一端有误。原始判定仍为超差。", " yield values within the original tolerance. This trial cannot identify the real order or fault. The original breach stands.");
       next = view.explain
-        ? "运行 pixelaudit probe color -o chart.png，将同一张 640 × 640 色卡以恒等几何送入两端。在相同阶段分别采集并运行 pixelaudit probe color --input observed.npy。仅在色序已确认时指定 --reference。"
-        : "运行 pixelaudit probe color -o chart.png，将色卡以恒等几何送入两端。分别采集并运行 pixelaudit probe color --input observed.npy。";
+        ? L("运行 pixelaudit probe color -o chart.png，将同一张 640 × 640 色卡以恒等几何送入两端。在相同阶段分别采集并运行 pixelaudit probe color --input observed.npy。仅在色序已确认时指定 --reference。", "Run pixelaudit probe color -o chart.png. Feed the same 640 × 640 chart to both sides without geometry changes. Capture equivalent stages and run pixelaudit probe color --input observed.npy. Only set --reference for a verified order.")
+        : L("运行 pixelaudit probe color -o chart.png，将色卡以恒等几何送入两端。分别采集并运行 pixelaudit probe color --input observed.npy。", "Run pixelaudit probe color -o chart.png. Feed the chart to both sides with identity geometry. Capture each side, then run pixelaudit probe color --input observed.npy.");
     }
-    if (quick) limit += " 快速检查未核验原件和上游流程。";
+    if (quick) limit += L(" 快速检查未核验原件和上游流程。", " The quick check excludes source identity and upstream processing.");
     if (originalOf(c)?.reason) {
-      seen = sourceLine(c) + "。";
-      limit = "附件与清单各自相符也不能证明同源。该例禁止作差，不能据此判定恢复。";
-      next = reviewOf(c).next_step;
+      seen = sourceLine(c) + L("。", ". ");
+      limit = L("附件与清单各自相符也不能证明同源。该例禁止作差，不能据此判定恢复。", "Matching attachment digests do not prove a shared source. Pairwise subtraction and recovery claims are unavailable.");
+      next = EN ? nextCheck(c) : reviewOf(c).next_step;
     }
     const note = (title, body) => div("note", dom("h3", "", title), dom("p", "", body));
     box.replaceChildren(
-      dom("h2", "", "证据与下一步"),
-      note("已观察", seen),
-      note("尚不能确定", limit),
-      note("建议复验", next),
+      dom("h2", "", L("证据与下一步", "Evidence and next steps")),
+      note(L("已观察", "Observed"), seen),
+      note(L("尚不能确定", "Still unknown"), limit),
+      note(L("建议复验", "Recommended recheck"), next),
     );
   }
   // Some engines expose only integer CSS pointer coordinates. At fractional
@@ -2787,32 +2509,14 @@ function handoffJson(data) {
     };
   }
   async function renderPixels(mount, record, d, seq) {
-    const { dtype, layout, wh, channels, data, encoding, palette } = record.pixels,
-      [w, h] = wh,
-      n = w * h;
-    const bytes = await inflate(data);
+    const { dtype, wh, channels, w, h, n, values, read } = await readPixels(record);
     if (generation !== seq) return;
-    let values;
-    if (encoding === "delta8" || encoding === "indexed32") {
-      const packed = new Uint8Array(bytes),
-        stride = layout === "NCHW" ? 1 : 3;
-      if (packed.length !== 6 * n) throw new Error("filter length");
-      for (let i = stride; i < 3 * n; i++) packed[i] += packed[i - stride];
-      for (let i = 0; i < 3 * n; i++) packed[3 * n + i] += packed[i];
-      if (encoding === "indexed32") {
-        const words = new Uint32Array(6 * n);
-        for (let i = 0; i < words.length; i++) words[i] = palette[packed[i]];
-        values = new Float32Array(words.buffer);
-      } else values = packed;
-    } else values = dtype === "<f4" ? new Float32Array(bytes) : new Uint8Array(bytes);
-    if (values.length !== 6 * n) throw new Error("data length");
-    const read = (side, p, c) => values[3 * n * side + (layout === "NCHW" ? c * n + p : 3 * p + c)];
     let mode = isDemo && active === "model_input" ? "abs" : "pair",
       channel = record.first?.[2] ?? d.metrics.max_at_xyc?.[2] ?? 0;
     const controls = div("preview-controls"),
       modes = div("seg"),
       selectChannel = dom("select", "");
-    selectChannel.setAttribute("aria-label", "查看通道");
+    selectChannel.setAttribute("aria-label", L("查看通道", "Channel"));
     choices(
       selectChannel,
       [0, 1, 2].map((c) => [String(c), channelLabel(channels, c)]),
@@ -2820,11 +2524,11 @@ function handoffJson(data) {
     selectChannel.value = String(channel);
     const scale = dom("select", "");
     choices(scale, [
-      ["1", "± 100% 峰值"],
-      ["0.25", "± 25% 峰值"],
-      ["0.05", "± 5% 峰值"],
+      ["1", L("± 100% 峰值", "± 100% peak")],
+      ["0.25", L("± 25% 峰值", "± 25% peak")],
+      ["0.05", L("± 5% 峰值", "± 5% peak")],
     ]);
-    scale.setAttribute("aria-label", "显示范围");
+    scale.setAttribute("aria-label", L("显示范围", "Display range"));
     controls.append(modes, div("row", selectChannel, scale));
     const plots = div(""),
       legend = div("color-key"),
@@ -2863,24 +2567,24 @@ function handoffJson(data) {
       "row",
       dom("label", "", "x", xInput),
       dom("label", "", "y", yInput),
-      jump("首次超差", record.first),
-      jump("最大差", d.metrics.max_at_xyc),
+      jump(L("首次超差", "First breach"), record.first),
+      jump(L("最大差", "Peak"), d.metrics.max_at_xyc),
     );
     const patch = dom("canvas", "patch");
     patch.width = patch.height = 9;
-    patch.setAttribute("aria-label", "候选局部 9 × 9");
+    patch.setAttribute("aria-label", L("候选局部 9 × 9", "Candidate patch 9 × 9"));
     const cursorMAE = dom("div", "cursor-mae");
     const text = dom("span", ""),
       numbers = div(
         "readings",
         div("patch-frame", patch),
-        div("", small("候选局部 9 × 9 · 按原始通道顺序读数"), dom("div", "", text), cursorMAE),
+        div("", small(L("候选局部 9 × 9 · 按原始通道顺序读数", "Candidate patch 9 × 9 · Original channel order")), dom("div", "", text), cursorMAE),
       );
     // Quick arrays have no declared semantic range. Use a single scale for
     // both images and their patches, never normalize either side separately.
     let low = 0,
       high = dtype === "|u1" ? 255 : 1,
-      colorRange = dtype === "|u1" ? "0–255" : "显示截取 [0,1]，读数保留原值";
+      colorRange = dtype === "|u1" ? "0–255" : L("显示截取 [0,1]，读数保留原值", "Display clipped to [0,1]. Readouts keep original values");
     if (quick && dtype === "<f4") {
       // Only finite, comparable arrays can reach the preview.
       let min = values[0],
@@ -2894,7 +2598,7 @@ function handoffJson(data) {
         high = max;
         const range = [low, high].map((v) => Number(v.toPrecision(9))).join(", ");
         colorRange =
-          "两端共用显示范围 [" + range + "]" + (low === high ? "，常数显示为中灰" : "") + "，读数保留原值";
+          L("两端共用显示范围 [", "Shared display range [") + range + "]" + (low === high ? L("，常数显示为中灰", ", constant values shown as gray") : "") + L("，读数保留原值", ", readouts keep original values");
       }
     }
     const gain = high === low ? 0 : 255 / (high - low);
@@ -2912,7 +2616,7 @@ function handoffJson(data) {
     function show() {
       const row = mean(y * w, 1, w),
         column = mean(x, w, h);
-      cursorMAE.textContent = "行 MAE " + fmt(row) + "  ·  列 MAE " + fmt(column);
+      cursorMAE.textContent = L("行 MAE ", "Row MAE ") + fmt(row) + L("  ·  列 MAE ", "  ·  Column MAE ") + fmt(column);
       cursorMAE.title = "y = " + y + " · " + row + " / x = " + x + " · " + column;
       xInput.value = x;
       yInput.value = y;
@@ -2991,20 +2695,20 @@ function handoffJson(data) {
         const peak = pair ? null : new Float64Array(cols * rows);
         const source = pair ? null : new Int32Array(cols * rows).fill(-1);
         const label = pair
-          ? (side ? "候选" : "参考") + (channels ? " · " + channels[side] : " · 通道 0/1/2")
+          ? (side ? L("候选", "Candidate") : L("参考", "Reference")) + (channels ? " · " + channels[side] : L(" · 通道 0/1/2", " · Channels 0/1/2"))
           : signed
             ? differentOrders(channels)
-              ? "通道 " + channel + " · 候选 " + channels[1][channel] + " − 参考 " + channels[0][channel]
-              : "候选 − 参考 · 通道 " + channel
-            : "最大绝对差 · 合并三通道" +
-              (differentOrders(channels) ? " · 候选 " + channels[1] + " − 参考 " + channels[0] : "");
+              ? L("通道 ", "Channel ") + channel + L(" · 候选 ", " · Candidate ") + channels[1][channel] + L(" − 参考 ", " − Reference ") + channels[0][channel]
+              : L("候选 − 参考 · 通道 ", "Candidate − Reference · Channel ") + channel
+            : L("最大绝对差 · 合并三通道", "Max absolute error · Three channels") +
+              (differentOrders(channels) ? L(" · 候选 ", " · Candidate ") + channels[1] + L(" − 参考 ", " − Reference ") + channels[0] : "");
         const cross = div("cross"),
           frame = div("frame", canvas, cross);
         frame.style.width = "min(100%, " + (pair ? limit : displayWidth) + "px)";
         if (pair) frame.style.aspectRatio = w + " / " + h;
         else frame.style.height = displayHeight + "px";
         frame.tabIndex = 0;
-        frame.setAttribute("aria-label", label + "，方向键移动光标");
+        frame.setAttribute("aria-label", label + L("，方向键移动光标", ". Use arrow keys to move"));
         markers.push({ dot: cross, cols, rows });
         const ctx = canvas.getContext("2d"),
           img = ctx.createImageData(cols, rows);
@@ -3070,7 +2774,7 @@ function handoffJson(data) {
             show();
           }
         };
-        const note = w > 6 * h || h > 6 * w ? " · 显示短边至少 16 px" : "";
+        const note = w > 6 * h || h > 6 * w ? L(" · 显示短边至少 16 px", " · Short edge shown at 16 px minimum") : "";
         plots.append(
           dom("figure", "", dom("figcaption", "", label + " · " + dims(wh) + note), div("pixel-view", frame)),
         );
@@ -3081,7 +2785,7 @@ function handoffJson(data) {
       }
       if (pair)
         legend.append(
-          small((channels ? "按声明色序显示" : "按通道 0、1、2 映射为 RGB，语义未知") + " · " + colorRange),
+          small((channels ? L("按声明色序显示", "Declared color order") : L("按通道 0、1、2 映射为 RGB，语义未知", "Channels 0, 1, 2 mapped to RGB. Semantics unknown")) + " · " + colorRange),
         );
       else {
         const ramp = div("ramp");
@@ -3089,13 +2793,13 @@ function handoffJson(data) {
           ? "linear-gradient(90deg,#000,#808080,#fff)"
           : "linear-gradient(90deg,#181818,#fff)";
         legend.append(
-          small("缩略图保留局部最大绝对差，点击读取对应原始像素"),
+          small(L("缩略图保留局部最大绝对差，点击读取对应原始像素", "Each cell preserves its peak. Select it to inspect the contributing pixel.")),
           signed ? "−" + fmt(range) : "0",
           ramp,
           (signed ? "+" : "") + fmt(range),
           small(
-            (signed ? "中心为 0 · " : "") +
-              "显示截断 " +
+            (signed ? L("中心为 0 · ", "Center is zero · ") : "") +
+              L("显示截断 ", "Display clipped ") +
               count(clipped) +
               " px (" +
               ((100 * clipped) / n).toFixed(3) +
@@ -3106,9 +2810,9 @@ function handoffJson(data) {
       show();
     }
     for (const [key, label] of [
-      ["pair", "两端原值"],
-      ["abs", "绝对差"],
-      ["signed", "带符号差"],
+      ["pair", L("两端原值", "Original values")],
+      ["abs", L("绝对差", "Absolute error")],
+      ["signed", L("带符号差", "Signed error")],
     ]) {
       const b = btn(label, () => {
         mode = key;
@@ -3178,24 +2882,24 @@ function handoffJson(data) {
       dom(
         "summary",
         "",
-        "来源与配置",
-        small(quick ? "仅两份 NPY" : view.environment.length + " 项两端配置差异"),
+        L("来源与配置", "Sources and settings"),
+        small(quick ? L("仅两份 NPY", "Two NPY arrays") : view.environment.length + L(" 项两端配置差异", " configuration differences")),
       ),
     );
     const table = dom("table", "");
     function row(...cells) {
       table.append(dom("tr", "", ...cells.map((x) => dom("td", "", x))));
     }
-    row("字段", "参考", "候选");
+    row(L("字段", "Field"), L("参考", "Reference"), L("候选", "Candidate"));
     if (!quick) {
       for (const [k, name] of Object.entries({
-        name: "生产方",
-        version: "版本",
-        platform: "平台",
-        entry: "入口",
-        model_family: "模型族",
-        libraries: "依赖",
-        settings: "运行配置",
+        name: L("生产方", "Producer"),
+        version: L("版本", "Version"),
+        platform: L("平台", "Platform"),
+        entry: L("入口", "Entry"),
+        model_family: L("模型族", "Model family"),
+        libraries: L("依赖", "Libraries"),
+        settings: L("运行配置", "Settings"),
       })) {
         const get = (o) => (Array.isArray(o[k]) ? o[k].join("\n") : o[k]);
         row(name, get(r.ref_producer), get(r.cand_producer));
@@ -3205,15 +2909,15 @@ function handoffJson(data) {
     meta.append(table);
     if (!quick) {
       meta.append(
-        div("hint", "套件  ", mono(r.suite_sha256), dom("br", ""), "策略  ", mono(r.policy_sha256)),
+        div("hint", L("套件  ", "Suite  "), mono(r.suite_sha256), dom("br", ""), L("策略  ", "Policy  "), mono(r.policy_sha256)),
       );
       if (view.environment.length)
         meta.append(
           div(
             "hint",
-            "两端配置差异  ",
+            L("两端配置差异  ", "Configuration differences  "),
             mono(view.environment.join("  ·  ")),
-            "。声明变化本身不决定通过与否。",
+            L("。声明变化本身不决定通过与否。", ". Declaration changes alone cannot determine a pass."),
           ),
         );
     }
@@ -3242,43 +2946,43 @@ function handoffJson(data) {
           r.mode +
           ".json --ref reference --cand candidate --out fresh" +
           originalsFlag + explainFlag;
-    const replay = dom("details", "", dom("summary", "", "本机复现", small("复制命令模板")));
-    const copy = btn("复制", async () => {
+    const replay = dom("details", "", dom("summary", "", L("本机复现", "Reproduce locally"), small(L("复制命令模板", "Copy command template"))));
+    const copy = btn(L("复制", "Copy"), async () => {
       try {
         await navigator.clipboard.writeText(cmd);
-        copy.textContent = "已复制";
+        copy.textContent = L("已复制", "Copied");
       } catch {
         const range = document.createRange();
         range.selectNodeContents(copy.previousElementSibling);
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(range);
-        copy.textContent = "请复制选区";
+        copy.textContent = L("请复制选区", "Copy the selection manually");
       }
     });
     replay.append(
       div("command", mono(cmd), copy),
       small(
-        "请将首词 pixelaudit 换成已核验的程序路径，在可信解包根目录可用 ./pixelaudit。替换文件和目录，始终使用新输出路径。" +
+        L("请将首词 pixelaudit 换成已核验的程序路径，在可信解包根目录可用 ./pixelaudit。替换文件和目录，始终使用新输出路径。", "Replace pixelaudit with your verified executable. In a trusted unpacked bundle use ./pixelaudit. Replace paths and choose a fresh output.") +
           (quick
-            ? "数组快速检查不等同于项目回归。"
+            ? L("数组快速检查不等同于项目回归。", "A quick array check cannot validate an entire project.")
             : view.job
-              ? "请从当前构建步骤传入程序摘要，并沿用项目自己的 producer 声明、色序和布局。"
-              : "复验需固定参考记录、套件、策略与采集覆盖。"),
+              ? L("请从当前构建步骤传入程序摘要，并沿用项目自己的 producer 声明、色序和布局。", "Supply program digests from this build and retain your own producer declaration, channel order and layout.")
+              : L("复验需固定参考记录、套件、策略与采集覆盖。", "Keep the reference, suite, policy and capture scope fixed.")),
       ),
     );
     if (!quick && r.status === "INCOMPLETE") {
-      replay.append(div("hint", "本批证据不足，不能作为复验基线。请先补齐记录并按原策略重新比较。"));
+      replay.append(div("hint", L("本批证据不足，不能作为复验基线。请先补齐记录并按原策略重新比较。", "This incomplete batch cannot be a baseline. Restore the records and compare under the original policy.")));
     } else if (!quick && !view.job && !view.changes) {
       const next =
         "pixelaudit recheck --previous previous/report.json --suite suite.json --policy " +
         r.mode +
         ".json --ref reference --cand new-candidate --out fresh-check" +
         originalsFlag + explainFlag;
-      const recheck = btn("复制复验指引", () =>
+      const recheck = btn(L("复制复验指引", "Copy recheck instructions"), () =>
         previewCopy(
-          "快照复验指引",
-          "首词使用已核验的程序路径。将占位路径替换为原套件、原策略、原参考与新候选，指定全新输出位置。",
+          L("快照复验指引", "Recheck snapshots"),
+          L("首词使用已核验的程序路径。将占位路径替换为原套件、原策略、原参考与新候选，指定全新输出位置。", "Use a verified executable path. Supply the original suite, policy and reference, a fresh candidate and a new output path."),
           next,
         ),
       );

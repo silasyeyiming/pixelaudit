@@ -516,7 +516,12 @@ impl Inspect {
             }
             Err(e) if self.agent => return Ok(error(e)),
             Err(e) => {
-                return Err(Code::Schema.err(format!("{} · {}", public_reason(e), recovery(e))));
+                let error = Code::Schema.err(format!("{} · {}", public_reason(e), recovery(e)));
+                return Err(if e == "UNSUPPORTED_VERSION" {
+                    error.because(crate::error::Cause::UnsupportedVersion)
+                } else {
+                    error
+                });
             }
         };
         if self.agent || self.answer.is_some() || self.summary {

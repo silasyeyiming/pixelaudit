@@ -68,7 +68,7 @@ fn next(r: &Report, i: usize, s: &Sources<'_>) -> String {
     format!("请{}{step}", roles(c))
 }
 
-fn action_index(r: &Report) -> Option<usize> {
+pub(crate) fn action_index(r: &Report) -> Option<usize> {
     let has = |code| r.cases.iter().position(|c| c.errors.contains(&code));
     has(Code::SourceMismatch)
         .or_else(|| has(Code::OriginalInvalid))

@@ -2482,3 +2482,46 @@ input::placeholder {
     break-inside: avoid;
   }
 }
+
+/* The selected input stays separate from the overall batch verdict. */
+.glance {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--stroke);
+  background: var(--panel);
+  border-radius: 7px;
+  margin: 14px 0;
+}
+.glance-part {
+  padding: 13px 18px;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.glance-part + .glance-part { border-inline-start: 1px solid var(--stroke); }
+.glance-part > strong { font-size: 16px; line-height: 1.45; }
+.glance-part > small:first-child { font-weight: 600; letter-spacing: .035em; }
+#glance-peak { font: 12px var(--mono); width: fit-content; margin-top: 4px; }
+#glance-peak::after { content: " ↘"; }
+#language { min-width: 64px; justify-content: center; }
+article.wrap { padding: 1.5rem; margin-block: 1.5rem; }
+article p { margin-top: 1em; }
+html[lang=en] :is(button, .tag, .totals, .meta, .stage-record, .step, .row, table, .note) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+html[lang=en] .totals { flex-wrap: wrap; gap: 10px 16px; }
+html[lang=en] .total { max-width: 108px; }
+html[lang=en] .kicker { letter-spacing: .025em; }
+@media (max-width: 740px) {
+  .glance {grid-template-columns: 1fr;}
+  .glance-part {padding: 9px 12px; gap: 2px;}
+  .glance-part + .glance-part {border-inline-start: none; border-top: 1px solid var(--stroke);}
+  .glance-part > strong {font-size: 14px;}
+  header button, #glance-peak, .seg button, #scenes button {min-height: 40px;}
+  .nav-right {max-width: 100%; gap: 5px;}
+  .nav-right > button {margin: 0;}
+  html[lang=en] .total {max-width: 85px; font-size: 11px;}
+}
